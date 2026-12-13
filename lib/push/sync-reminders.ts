@@ -7,6 +7,7 @@ import {
   isValidTimeZone,
   resolveSafeTimeZone,
 } from "@/lib/date-utils";
+import { sanitizeDaysArray } from "@/lib/institute/sync-helpers";
 import {
   dispatchLockScreenNotification,
   type PushNotificationInput,
@@ -54,6 +55,218 @@ function formatTime12h(hhmm: string): string {
   return `${hour12}:${m} ${suffix}`;
 }
 
+async function syncInstituteSmartReminders(params: {
+  supabase: SupabaseClient;
+  userId: string;
+  alertDays: number;
+  todayKey: string;
+  todayMondayIdx: number;
+  nowMinutes: number;
+  localHour: number;
+}): Promise<SyncSmartRemindersResult> {
+  const {
+    supabase,
+    userId,
+    alertDays,
+    todayKey,
+    todayMondayIdx,
+    nowMinutes,
+    localHour,
+  } = params;
+
+  const { data: institute, error: instError } = await supabase
+    .from("institutes")
+    .select("id, name")
+    .eq("owner_id", userId)
+    .maybeSingle();
+
+  if (instError || !institute) {
+    return { notificationsAttempted: 0, sentCount: 0 };
+  }
+
+  const [batchesRes, testsRes, hwDueRes] = await Promise.all([
+    supabase
+      .from("institute_batches")
+      .select("id, name, subject_name, repeat_days, start_time, end_time, room")
+      .eq("institute_id", institute.id)
+      .order("start_time", { ascending: true }),
+    supabase
+      .from("institute_broadcasts")
+      .select("id, title, subject_name, exam_date, start_time, room")
+      .eq("institute_id", institute.id)
+      .eq("type", "test")
+      .gte("exam_date", todayKey)
+      .order("exam_date", { ascending: true }),
+    localHour >= 18
+      ? supabase
+          .from("institute_broadcasts")
+          .select("id, title, subject_name")
+          .eq("institute_id", institute.id)
+          .eq("type", "homework")
+          .eq("due_date", todayKey)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (batchesRes.error) {
+    console.error(
+      "[reminders] Failed loading institute batches:",
+      batchesRes.error.message,
+    );
+  }
+  if (testsRes.error) {
+    console.error(
+      "[reminders] Failed loading institute tests:",
+      testsRes.error.message,
+    );
+  }
+
+  const pendingNotifications: PushNotificationInput[] = [];
+
+  // 1. Upcoming Coaching Tests within alert window (skip already started same-day tests)
+  for (const test of testsRes.data ?? []) {
+    if (!test.exam_date) continue;
+    const daysLeft = getDaysDifferenceFromKeys(test.exam_date, todayKey);
+    if (daysLeft === 0 && test.start_time) {
+      const testStartMinutes = timeToMinutes(String(test.start_time));
+      if (nowMinutes > testStartMinutes + 30) {
+        continue;
+      }
+    }
+
+    if (daysLeft >= 0 && daysLeft <= alertDays) {
+      const whenLabel =
+        daysLeft === 0
+          ? "TODAY"
+          : daysLeft === 1
+            ? "TOMORROW"
+            : `in ${daysLeft} days`;
+
+      pendingNotifications.push({
+        client: supabase,
+        userId,
+        title: `Coaching Test: ${test.title}`,
+        body: `${test.subject_name ? `${test.subject_name} • ` : ""}Scheduled ${whenLabel}${test.start_time ? ` at ${formatTime12h(String(test.start_time))}` : ""}${test.room ? ` (${test.room})` : ""}.`,
+        category: "institute",
+        url: "/institute/exams",
+        dedupeKey: `inst-test-${test.id}-${todayKey}`,
+      });
+    }
+  }
+
+  // 2. Today's Teaching Batches: Daily Overview + 30m Pre-Class Alerts
+  const todayBatches = (batchesRes.data ?? []).filter((batch) => {
+    const days = sanitizeDaysArray(batch.repeat_days, [0, 1, 2, 3, 4, 5]);
+    return days.includes(todayMondayIdx);
+  });
+
+  if (todayBatches.length > 0) {
+    const remainingBatches = todayBatches.filter(
+      (b) => timeToMinutes(String(b.end_time).slice(0, 5)) > nowMinutes,
+    );
+
+    if (remainingBatches.length > 0) {
+      const nextBatch = remainingBatches[0];
+      const nextStart12h = formatTime12h(String(nextBatch.start_time));
+      const allPending = remainingBatches.length === todayBatches.length;
+
+      pendingNotifications.push({
+        client: supabase,
+        userId,
+        title: allPending
+          ? `Today's Teaching Schedule (${todayBatches.length} ${todayBatches.length === 1 ? "Batch" : "Batches"})`
+          : `Remaining Batches (${remainingBatches.length} Left Today)`,
+        body: `${allPending ? "First" : "Next"} class: ${nextBatch.name} at ${nextStart12h}.`,
+        category: "institute",
+        url: "/institute/batches",
+        dedupeKey: `inst-schedule-${institute.id}-${todayKey}`,
+      });
+    }
+
+    for (const batch of todayBatches) {
+      const startStr = String(batch.start_time).slice(0, 5);
+      const endStr = String(batch.end_time).slice(0, 5);
+      const diffMins = timeToMinutes(startStr) - nowMinutes;
+
+      if (diffMins <= 30 && diffMins >= -10) {
+        const start12 = formatTime12h(startStr);
+        const end12 = formatTime12h(endStr);
+        const timingHint =
+          diffMins > 1
+            ? `starts in ${diffMins} min`
+            : diffMins >= 0
+              ? "is starting now"
+              : `started at ${start12}`;
+
+        pendingNotifications.push({
+          client: supabase,
+          userId,
+          title: `Batch Alert: ${batch.name} (${start12})`,
+          body: `${batch.subject_name} ${timingHint} (${start12} – ${end12})${batch.room ? ` • ${batch.room}` : ""}.`,
+          category: "institute",
+          url: "/institute/batches",
+          dedupeKey: `inst-batch-${batch.id}-${todayKey}`,
+        });
+      }
+    }
+  }
+
+  // 3. Evening Homework Due Today Summary (>= 18:00 local time)
+  const hwDueToday = hwDueRes.data ?? [];
+  if (localHour >= 18 && hwDueToday.length > 0) {
+    const hwIds = hwDueToday.map((h) => String(h.id));
+    const [{ data: activeStudents }, { data: pendingLinks }] = await Promise.all([
+      supabase
+        .from("institute_students")
+        .select("student_id")
+        .eq("institute_id", institute.id)
+        .eq("status", "active"),
+      supabase
+        .from("broadcast_student_links")
+        .select("broadcast_id, student_id")
+        .in("broadcast_id", hwIds)
+        .eq("status", "pending"),
+    ]);
+
+    const activeSet = new Set(
+      (activeStudents ?? []).map((s) => String(s.student_id)),
+    );
+    const pendingByBroadcast = new Map<string, number>();
+    for (const link of pendingLinks ?? []) {
+      if (!activeSet.has(String(link.student_id))) continue;
+      const bid = String(link.broadcast_id);
+      pendingByBroadcast.set(bid, (pendingByBroadcast.get(bid) ?? 0) + 1);
+    }
+
+    for (const hw of hwDueToday) {
+      const pendingCount = pendingByBroadcast.get(String(hw.id)) ?? 0;
+      if (pendingCount > 0) {
+        pendingNotifications.push({
+          client: supabase,
+          userId,
+          title: `Homework Due Today: ${hw.title}`,
+          body: `${pendingCount} student${pendingCount === 1 ? "" : "s"} still pending submission in ${hw.subject_name}.`,
+          category: "institute",
+          url: "/institute/homework",
+          dedupeKey: `inst-hw-due-${hw.id}-${todayKey}`,
+        });
+      }
+    }
+  }
+
+  if (pendingNotifications.length === 0) {
+    return { notificationsAttempted: 0, sentCount: 0 };
+  }
+
+  const results = await Promise.all(
+    pendingNotifications.map((item) => dispatchLockScreenNotification(item)),
+  );
+  const sentCount = results.reduce((sum, res) => sum + res.sentCount, 0);
+  return {
+    notificationsAttempted: pendingNotifications.length,
+    sentCount,
+  };
+}
+
 export async function syncSmartRemindersForUser(
   userId: string,
   options?: SyncSmartRemindersOptions,
@@ -62,7 +275,7 @@ export async function syncSmartRemindersForUser(
 
   const { data: profileData } = await supabase
     .from("profiles")
-    .select("exam_alert_days, daily_goal_hours, timezone")
+    .select("exam_alert_days, daily_goal_hours, timezone, role")
     .eq("id", userId)
     .maybeSingle();
 
@@ -81,6 +294,20 @@ export async function syncSmartRemindersForUser(
   const nowMinutes = localHour * 60 + localMinute;
   const todayKey = zonedNow.dateKey;
   const todayMondayIdx = zonedNow.mondayIndex;
+  const alertDays = Math.max(0, Number(profileData?.exam_alert_days ?? 7));
+
+  if (profileData?.role === "institute") {
+    return syncInstituteSmartReminders({
+      supabase,
+      userId,
+      alertDays,
+      todayKey,
+      todayMondayIdx,
+      nowMinutes,
+      localHour,
+    });
+  }
+
   const todayStartUTCISO = getStartOfDayUTCISO(todayKey, safeTimeZone);
 
   const [examsRes, tasksRes, timetableRes, sessionsRes] = await Promise.all([
@@ -131,7 +358,6 @@ export async function syncSmartRemindersForUser(
     );
   }
 
-  const alertDays = Math.max(0, Number(profileData?.exam_alert_days ?? 7));
   const dailyGoalHours = Math.max(
     1,
     Number(profileData?.daily_goal_hours ?? 5),

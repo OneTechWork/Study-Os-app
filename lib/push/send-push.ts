@@ -8,6 +8,7 @@ export type NotificationCategory =
   | "exam"
   | "timetable"
   | "goal"
+  | "institute"
   | "system";
 
 export interface PushNotificationInput {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,14 +13,40 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createRecoveryImplicitClient } from "@/lib/supabase/recovery-client";
 import "@/components/auth/auth-curtain.css";
 
-export default function ForgotPasswordPage() {
+function getInitialErrorFromParams(errorCode: string | null): string | null {
+  if (!errorCode) return null;
+  if (
+    errorCode === "invalid_or_expired_reset_link" ||
+    errorCode === "auth_callback_failed"
+  ) {
+    return "Your previous password reset link expired or was invalid. Enter your email below for a fresh link.";
+  }
+  return errorCode;
+}
+
+function ForgotPasswordContent() {
+  const searchParams = useSearchParams();
+  const initialError = React.useMemo(
+    () =>
+      getInitialErrorFromParams(
+        searchParams.get("error_description") ?? searchParams.get("error"),
+      ),
+    [searchParams],
+  );
+
   const [email, setEmail] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(initialError);
   const [isSent, setIsSent] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   const handleResetRequest = async (
     event: React.FormEvent<HTMLFormElement>,
@@ -37,16 +64,16 @@ export default function ForgotPasswordPage() {
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
+      const recoveryClient = createRecoveryImplicitClient();
       const redirectUrl =
         typeof window !== "undefined"
-          ? `${window.location.origin}/auth/callback?next=/reset-password`
+          ? `${window.location.origin}/reset-password`
           : undefined;
 
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        trimmedEmail,
-        { redirectTo: redirectUrl },
-      );
+      const { error: resetError } =
+        await recoveryClient.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: redirectUrl,
+        });
 
       if (resetError) {
         setError(resetError.message);
@@ -318,5 +345,22 @@ export default function ForgotPasswordPage() {
         </main>
       </div>
     </>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div
+          aria-busy="true"
+          className="mx-auto flex h-[430px] w-full max-w-[390px] items-center justify-center rounded-[28px] border border-white/10 bg-[#0a0e1d]/90 md:h-[520px] md:max-w-[780px] md:rounded-[24px]"
+        >
+          <Loader2 className="h-8 w-8 animate-spin text-violet-400" />
+        </div>
+      }
+    >
+      <ForgotPasswordContent />
+    </React.Suspense>
   );
 }

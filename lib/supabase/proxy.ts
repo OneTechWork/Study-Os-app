@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = [
+const STUDENT_PREFIXES = [
   "/dashboard",
   "/subjects",
   "/timetable",
@@ -13,14 +13,26 @@ const PROTECTED_PREFIXES = [
   "/vault",
 ];
 
+const INSTITUTE_PREFIX = "/institute";
+
 const AUTH_ROUTES = [
   "/login",
   "/register",
-  "/forgot-password",
   "/auth/login",
   "/auth/register",
-  "/auth/forgot-password",
 ];
+
+function isStudentPath(pathname: string) {
+  return STUDENT_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
+function isInstitutePath(pathname: string) {
+  return (
+    pathname === INSTITUTE_PREFIX || pathname.startsWith(`${INSTITUTE_PREFIX}/`)
+  );
+}
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -64,35 +76,68 @@ export async function updateSession(request: NextRequest) {
     user = data.user;
   }
 
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
 
-  const isProtectedRoute = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  const isStudentRoute = isStudentPath(pathname);
+  const isInstituteRoute = isInstitutePath(pathname);
   const isAuthRoute = AUTH_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 
-  if (!user && isProtectedRoute) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("redirectTo", pathname);
-    const redirectResponse = NextResponse.redirect(loginUrl);
+  function redirectWithCookies(targetUrl: URL) {
+    const redirectResponse = NextResponse.redirect(targetUrl);
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie);
     });
     return redirectResponse;
   }
 
-  if (user && isAuthRoute) {
-    const dashboardUrl = request.nextUrl.clone();
-    dashboardUrl.pathname = "/dashboard";
-    dashboardUrl.searchParams.delete("redirectTo");
-    const redirectResponse = NextResponse.redirect(dashboardUrl);
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      redirectResponse.cookies.set(cookie);
-    });
-    return redirectResponse;
+  // 1. Bina login ke Student ya Institute routes kholne par /login bhejein
+  if (!user && (isStudentRoute || isInstituteRoute)) {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/login";
+    loginUrl.searchParams.set("redirectTo", pathname);
+    return redirectWithCookies(loginUrl);
+  }
+
+  // 2. Logged-in user ka role check karke sahi dashboard par bhejein
+  if (user) {
+    const role =
+      user.app_metadata?.role === "institute" ? "institute" : "student";
+    const homePath =
+      role === "institute" ? "/institute/dashboard" : "/dashboard";
+
+    // Login, Register (/register, /register/institute), ya Forgot Password se role dashboard par bhejein
+    if (isAuthRoute) {
+      const requestedRedirect = searchParams.get("redirectTo");
+      const validRedirect =
+        requestedRedirect &&
+        requestedRedirect.startsWith("/") &&
+        !requestedRedirect.startsWith("//") &&
+        ((role === "institute" && isInstitutePath(requestedRedirect)) ||
+          (role === "student" && isStudentPath(requestedRedirect)))
+          ? requestedRedirect
+          : homePath;
+
+      const targetUrl = request.nextUrl.clone();
+      targetUrl.pathname = validRedirect;
+      targetUrl.searchParams.delete("redirectTo");
+      return redirectWithCookies(targetUrl);
+    }
+
+    // Institute account ko Student routes kholne se rokein
+    if (role === "institute" && isStudentRoute) {
+      const instUrl = request.nextUrl.clone();
+      instUrl.pathname = "/institute/dashboard";
+      return redirectWithCookies(instUrl);
+    }
+
+    // Student account ko Institute routes kholne se rokein
+    if (role === "student" && isInstituteRoute) {
+      const studentUrl = request.nextUrl.clone();
+      studentUrl.pathname = "/dashboard";
+      return redirectWithCookies(studentUrl);
+    }
   }
 
   return supabaseResponse;

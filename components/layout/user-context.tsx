@@ -7,7 +7,7 @@ export interface GlobalSearchItem {
   id: string;
   title: string;
   subtitle: string;
-  type: "Subject" | "Task" | "Exam";
+  type: "Subject" | "Task" | "Exam" | "Student" | "Batch" | "Test";
   href: string;
 }
 

@@ -1,6 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import type { SubjectColor } from "@/types";
-import type { StudentSettingsData } from "@/lib/constants/settings";
+import type {
+  ConnectedInstituteSummary,
+  StudentSettingsData,
+} from "@/lib/constants/settings";
 
 const VALID_COLORS: ReadonlySet<SubjectColor> = new Set([
   "violet",
@@ -35,13 +38,41 @@ export async function getStudentProfile(): Promise<StudentSettingsData | null> {
     return null;
   }
 
-  const { data: profileRow } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profileRow }, { data: instituteLinks }] = await Promise.all([
+    supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+    supabase
+      .from("institute_students")
+      .select(
+        "id, institute_id, roll_no, joined_at, institutes ( id, name, city )",
+      )
+      .eq("student_id", user.id)
+      .eq("status", "active")
+      .order("joined_at", { ascending: false }),
+  ]);
 
   const row = (profileRow ?? {}) as Record<string, unknown>;
+
+  const connectedInstitutes: ConnectedInstituteSummary[] = (
+    instituteLinks ?? []
+  ).map((item) => {
+    const instRaw = Array.isArray(item.institutes)
+      ? item.institutes[0]
+      : item.institutes;
+    const inst = (instRaw ?? {}) as {
+      id?: string;
+      name?: string;
+      city?: string | null;
+    };
+
+    return {
+      id: item.id,
+      instituteId: item.institute_id,
+      instituteName: inst.name ?? "Coaching Institute",
+      city: inst.city ?? null,
+      rollNo: item.roll_no ?? null,
+      joinedAt: item.joined_at,
+    };
+  });
 
   const fallbackName =
     typeof user.user_metadata?.full_name === "string"
@@ -89,6 +120,9 @@ export async function getStudentProfile(): Promise<StudentSettingsData | null> {
         : true,
     examAlertDays: readNumber(row.exam_alert_days, 7),
     defaultPeriodMinutes: readNumber(row.default_period_minutes, 60),
+    studentSyncKey:
+      typeof row.student_sync_key === "string" ? row.student_sync_key : null,
+    connectedInstitutes,
     createdAt:
       typeof row.created_at === "string"
         ? row.created_at

@@ -4,11 +4,17 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Building2,
+  Check,
+  Copy,
   Database,
   Download,
+  KeyRound,
   Loader2,
   LogOut,
+  RefreshCw,
   Trash2,
+  Unlink,
 } from "lucide-react";
 import type { StudentSettingsData } from "@/lib/constants/settings";
 import {
@@ -17,6 +23,10 @@ import {
   exportStudyBackupAction,
   resetFocusLogsAction,
 } from "@/lib/actions/profile";
+import {
+  disconnectInstituteAction,
+  rotateStudentSyncKeyAction,
+} from "@/lib/actions/student-sync";
 import { createClient } from "@/lib/supabase/client";
 import { Modal } from "@/components/ui/modal";
 import { cleanupBrowserPushBeforeSignOut } from "@/components/layout/push-notifications-context";
@@ -32,6 +42,15 @@ export function AccountSecurityTab({
   onBanner,
 }: AccountSecurityTabProps) {
   const router = useRouter();
+
+  const [syncKey, setSyncKey] = React.useState(
+    profile.studentSyncKey ?? "Not generated yet",
+  );
+  const [copiedKey, setCopiedKey] = React.useState(false);
+  const [isRotatingKey, setIsRotatingKey] = React.useState(false);
+  const [disconnectingId, setDisconnectingId] = React.useState<string | null>(
+    null,
+  );
 
   const [isExporting, setIsExporting] = React.useState(false);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
@@ -54,6 +73,77 @@ export function AccountSecurityTab({
       year: "numeric",
     });
   }, [profile.createdAt]);
+
+  const handleCopySyncKey = async () => {
+    if (!profile.studentSyncKey && syncKey === "Not generated yet") return;
+    try {
+      await navigator.clipboard.writeText(syncKey);
+      setCopiedKey(true);
+      setTimeout(() => setCopiedKey(false), 2000);
+    } catch {
+      onBanner({
+        type: "error",
+        message: "Unable to copy Sync Key to clipboard.",
+      });
+    }
+  };
+
+  const handleRotateSyncKey = async () => {
+    if (isRotatingKey) return;
+    onBanner(null);
+    setIsRotatingKey(true);
+    try {
+      const result = await rotateStudentSyncKeyAction();
+      if (!result.success || !result.syncKey) {
+        onBanner({
+          type: "error",
+          message: result.error ?? "Failed to rotate Sync Key.",
+        });
+        return;
+      }
+      setSyncKey(result.syncKey);
+      onBanner({
+        type: "success",
+        message: result.message ?? "Student Sync Key updated.",
+      });
+      router.refresh();
+    } catch {
+      onBanner({
+        type: "error",
+        message: "Network error while generating Sync Key.",
+      });
+    } finally {
+      setIsRotatingKey(false);
+    }
+  };
+
+  const handleDisconnectInstitute = async (linkId: string) => {
+    if (disconnectingId) return;
+    onBanner(null);
+    setDisconnectingId(linkId);
+    try {
+      const result = await disconnectInstituteAction(linkId);
+      if (!result.success) {
+        onBanner({
+          type: "error",
+          message: result.error ?? "Unable to disconnect institute.",
+        });
+        return;
+      }
+      onBanner({
+        type: "success",
+        message: result.message ?? "Institute disconnected.",
+      });
+      router.refresh();
+    } catch {
+      onBanner({
+        type: "error",
+        message: "Network error while disconnecting institute.",
+      });
+    } finally {
+      setDisconnectingId(null);
+    }
+  };
 
   const performClientSignOut = async (clearLocalVault = false) => {
     if (clearLocalVault) {
@@ -188,6 +278,118 @@ export function AccountSecurityTab({
 
   return (
     <div className="space-y-5">
+      {/* Student Sync Key & Institute Connection Card */}
+      <section className="glass-card relative overflow-hidden rounded-3xl p-5 sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-cyan-500/15 blur-2xl"
+        />
+
+        <div className="flex flex-col justify-between gap-4 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-500/15 text-cyan-300 shadow-[0_0_18px_rgba(34,211,238,0.22)]">
+              <KeyRound className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Student Sync Key &amp; Coaching Link
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Share this key with your coaching teacher to receive batch
+                schedules, homework &amp; test alerts
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <div className="flex h-10 min-w-[190px] flex-1 items-center rounded-2xl border border-cyan-400/30 bg-white/[0.04] px-4 font-mono text-sm font-bold tracking-[0.18em] text-cyan-200 select-all">
+            {syncKey}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopySyncKey}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/40 bg-cyan-500/15 px-4 text-xs font-semibold text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.22)] transition-all hover:bg-cyan-500/25 cursor-pointer"
+          >
+            {copiedKey ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Key</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={isRotatingKey}
+            onClick={handleRotateSyncKey}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-white/[0.12] bg-white/[0.05] px-3.5 text-xs font-semibold text-slate-200 transition-all hover:border-violet-400/45 hover:bg-white/[0.1] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-violet-300 ${isRotatingKey ? "animate-spin" : ""}`}
+            />
+            <span>{isRotatingKey ? "Generating..." : "New Key"}</span>
+          </button>
+        </div>
+
+        <div className="mt-4 border-t border-white/[0.08] pt-4">
+          <p className="text-xs font-semibold text-slate-300">
+            Connected Institutes ({profile.connectedInstitutes.length})
+          </p>
+
+          {profile.connectedInstitutes.length === 0 ? (
+            <p className="mt-1.5 text-xs text-slate-400">
+              No coaching institute connected yet. Your Study Vault notes &amp;
+              personal tasks always stay 100% private.
+            </p>
+          ) : (
+            <div className="mt-2.5 space-y-2">
+              {profile.connectedInstitutes.map((inst) => (
+                <div
+                  key={inst.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Building2 className="h-4 w-4 shrink-0 text-violet-300" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">
+                        {inst.instituteName}
+                      </p>
+                      <p className="truncate text-[11px] text-slate-400">
+                        {inst.city ? `${inst.city} • ` : ""}
+                        {inst.rollNo
+                          ? `Roll No: ${inst.rollNo}`
+                          : "Active Batch Sync"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={disconnectingId === inst.id}
+                    onClick={() => handleDisconnectInstitute(inst.id)}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                  >
+                    {disconnectingId === inst.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Unlink className="h-3 w-3" />
+                    )}
+                    <span>Disconnect</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Workspace Backup & Session Card */}
       <section className="glass-card rounded-3xl p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center">

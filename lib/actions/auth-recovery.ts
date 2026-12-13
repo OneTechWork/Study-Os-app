@@ -7,6 +7,7 @@ export interface RecoveryActionResult {
   success: boolean;
   error?: string;
   message?: string;
+  redirectTo?: string;
 }
 
 function resolveSafeOrigin(rawHost: string | null, rawProto: string | null): string {
@@ -49,7 +50,7 @@ export async function requestPasswordResetAction(
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-    redirectTo: `${origin}/auth/callback?next=/reset-password`,
+    redirectTo: `${origin}/auth/callback?type=recovery&next=/reset-password`,
   });
 
   if (error) {
@@ -108,8 +109,14 @@ export async function completePasswordResetAction(
     };
   }
 
+  const redirectTo =
+    user.app_metadata?.role === "institute"
+      ? "/institute/dashboard"
+      : "/dashboard";
+
   return {
     success: true,
     message: "Password updated successfully! Redirecting to your workspace...",
+    redirectTo,
   };
 }

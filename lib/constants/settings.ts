@@ -1,5 +1,14 @@
 import type { SubjectColor } from "@/types";
 
+export interface ConnectedInstituteSummary {
+  id: string;
+  instituteId: string;
+  instituteName: string;
+  city: string | null;
+  rollNo: string | null;
+  joinedAt: string;
+}
+
 export interface StudentSettingsData {
   id: string;
   email: string;
@@ -17,6 +26,8 @@ export interface StudentSettingsData {
   alarmSoundEnabled: boolean;
   examAlertDays: number;
   defaultPeriodMinutes: number;
+  studentSyncKey: string | null;
+  connectedInstitutes: ConnectedInstituteSummary[];
   createdAt: string;
 }
 
