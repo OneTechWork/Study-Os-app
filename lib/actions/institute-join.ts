@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 import { syncBatchTimetableToStudent } from "@/lib/institute/sync-helpers";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
 
@@ -30,7 +31,8 @@ export async function joinInstituteByCodeAction(input: {
     };
   }
 
-  if (user.app_metadata?.role === "institute") {
+  const { isInstituteOwner } = await resolveAndSyncUserRole(user, supabase);
+  if (isInstituteOwner) {
     return {
       success: false,
       error: "Institute accounts cannot join another institute as a student.",

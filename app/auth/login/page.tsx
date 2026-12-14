@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { resolveAndSyncLoginRoleAction } from "@/lib/actions/auth-role";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -54,10 +55,11 @@ function LoginForm() {
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: trimmedEmail,
-        password,
-      });
+      const { data: signInData, error } =
+        await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
 
       if (error) {
         if (error.message.toLowerCase().includes("email not confirmed")) {
@@ -75,7 +77,42 @@ function LoginForm() {
         return;
       }
 
-      router.push(safeRedirect);
+      const roleResolution = await resolveAndSyncLoginRoleAction().catch(
+        () => null,
+      );
+      let isInstituteOwner = Boolean(roleResolution?.isInstituteOwner);
+
+      if (!roleResolution?.success && signInData.user) {
+        const [{ data: instRow }, { data: profRow }] = await Promise.all([
+          supabase
+            .from("institutes")
+            .select("id")
+            .eq("owner_id", signInData.user.id)
+            .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", signInData.user.id)
+            .maybeSingle(),
+        ]);
+        isInstituteOwner =
+          Boolean(instRow) ||
+          profRow?.role === "institute" ||
+          signInData.user.user_metadata?.role === "institute" ||
+          signInData.user.app_metadata?.role === "institute";
+      }
+
+      if (isInstituteOwner) {
+        await supabase.auth.refreshSession().catch(() => null);
+        router.replace("/institute/dashboard");
+        router.refresh();
+        return;
+      }
+
+      const studentTarget = safeRedirect.startsWith("/institute")
+        ? "/dashboard"
+        : safeRedirect;
+      router.replace(studentTarget);
       router.refresh();
     } catch {
       setErrorMessage(

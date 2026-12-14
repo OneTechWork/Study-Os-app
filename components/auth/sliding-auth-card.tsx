@@ -20,6 +20,10 @@ import {
   User,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  cleanupUnverifiedSignupAction,
+  resolveAndSyncLoginRoleAction,
+} from "@/lib/actions/auth-role";
 import "./auth-curtain.css";
 
 export interface SlidingAuthCardProps {
@@ -61,7 +65,9 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
   const [loginError, setLoginError] = React.useState<string | null>(
     callbackError === "auth_callback_failed"
       ? "Verification link expired or invalid. Please sign in or create an account."
-      : null,
+      : callbackError === "invalid_or_expired_reset_link"
+        ? "Password reset link expired or invalid. Please click 'Forgot password?' to request a new link."
+        : null,
   );
   const [isLoggingIn, setIsLoggingIn] = React.useState(false);
 
@@ -87,7 +93,11 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
     setShowMobilePassword(false);
     if (typeof window !== "undefined") {
       const targetPath = nextIsRegister ? "/register" : "/login";
-      window.history.replaceState(null, "", `${targetPath}${window.location.search}`);
+      window.history.replaceState(
+        null,
+        "",
+        `${targetPath}${window.location.search}`,
+      );
     }
   };
 
@@ -106,10 +116,11 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
 
     try {
       const supabase = createClient();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: trimmedEmail,
-        password: loginPassword,
-      });
+      const { data: signInData, error } =
+        await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password: loginPassword,
+        });
 
       if (error) {
         if (error.message.toLowerCase().includes("email not confirmed")) {
@@ -127,7 +138,49 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
         return;
       }
 
-      window.location.assign(safeRedirect);
+      let isInstituteOwner = false;
+      const roleResolution = await resolveAndSyncLoginRoleAction().catch(
+        () => null,
+      );
+
+      if (roleResolution?.success) {
+        isInstituteOwner = roleResolution.isInstituteOwner;
+      } else if (signInData.user) {
+        const [{ data: instRow }, { data: profRow }] = await Promise.all([
+          supabase
+            .from("institutes")
+            .select("id")
+            .eq("owner_id", signInData.user.id)
+            .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", signInData.user.id)
+            .maybeSingle(),
+        ]);
+        isInstituteOwner =
+          Boolean(instRow) ||
+          profRow?.role === "institute" ||
+          signInData.user.user_metadata?.role === "institute" ||
+          signInData.user.app_metadata?.role === "institute";
+      }
+
+      if (isInstituteOwner) {
+        await supabase.auth.refreshSession().catch(() => null);
+        const instituteTarget =
+          redirectParam &&
+          redirectParam.startsWith("/institute") &&
+          !redirectParam.startsWith("//")
+            ? redirectParam
+            : "/institute/dashboard";
+        window.location.assign(instituteTarget);
+        return;
+      }
+
+      const studentTarget = safeRedirect.startsWith("/institute")
+        ? "/dashboard"
+        : safeRedirect;
+      window.location.assign(studentTarget);
     } catch {
       setLoginError("Network error while signing in. Please try again.");
       setIsLoggingIn(false);
@@ -164,6 +217,7 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
     setIsRegistering(true);
 
     try {
+      await cleanupUnverifiedSignupAction(trimmedEmail).catch(() => null);
       const supabase = createClient();
       const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
@@ -295,7 +349,7 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
   return (
     <>
       {/* =================================================================
-          1. DEDICATED MOBILE UI (< 768px): Aurora Prism Glass + Smooth CSS Motion
+1. DEDICATED MOBILE UI (< 768px): Aurora Prism Glass + Smooth CSS Motion
          ================================================================= */}
       <div className="studyos-mobile-entrance relative mx-auto w-full max-w-[390px] md:hidden">
         {/* Breathing Ambient Violet & Purple Aura */}
@@ -758,7 +812,7 @@ export function SlidingAuthCard({ initialMode }: SlidingAuthCardProps) {
       </div>
 
       {/* =================================================================
-          2. DESKTOP UI (>= 768px): Original Diagonal Curtain Card (Untouched)
+2. DESKTOP UI (>= 768px): Original Diagonal Curtain Card (Untouched)
          ================================================================= */}
       <div className="studyos-auth-shell hidden md:block">
         <main

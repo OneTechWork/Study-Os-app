@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { resolveAndSyncLoginRoleAction } from "@/lib/actions/auth-role";
 import "@/components/auth/auth-curtain.css";
 
 function formatAuthErrorParam(raw: string | null): string | null {
@@ -246,9 +247,19 @@ export default function ResetPasswordPage() {
         return;
       }
 
-      const role = data.user?.app_metadata?.role;
-      const targetUrl =
-        role === "institute" ? "/institute/dashboard" : "/dashboard";
+      const roleRes = await resolveAndSyncLoginRoleAction().catch(() => null);
+      const targetUrl = roleRes?.success
+        ? roleRes.redirectTo === "/institute/dashboard"
+          ? "/institute/dashboard"
+          : "/dashboard"
+        : data.user?.app_metadata?.role === "institute" ||
+            data.user?.user_metadata?.role === "institute"
+          ? "/institute/dashboard"
+          : "/dashboard";
+
+      if (targetUrl === "/institute/dashboard") {
+        await supabase.auth.refreshSession().catch(() => null);
+      }
 
       setRedirectDestination(targetUrl);
       setIsSuccess(true);

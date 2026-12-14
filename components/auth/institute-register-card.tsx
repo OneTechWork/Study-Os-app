@@ -20,6 +20,10 @@ import {
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  cleanupUnverifiedSignupAction,
+  completeInstituteRegistrationAction,
+} from "@/lib/actions/auth-role";
 import "./auth-curtain.css";
 
 export function InstituteRegisterCard() {
@@ -79,6 +83,7 @@ export function InstituteRegisterCard() {
     setIsRegistering(true);
 
     try {
+      await cleanupUnverifiedSignupAction(trimmedEmail).catch(() => null);
       const supabase = createClient();
       const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
@@ -125,6 +130,24 @@ export function InstituteRegisterCard() {
         return;
       }
 
+      const setupRes = await completeInstituteRegistrationAction({
+        fullName: trimmedName,
+        instituteName: trimmedInstitute,
+        coachingType: "Coaching Institute",
+        subjects: trimmedSubjects || null,
+        city: trimmedCity || null,
+      });
+
+      if (!setupRes.success) {
+        setRegError(
+          setupRes.error ||
+            "Account created, but institute setup could not finish. Please sign in to complete setup.",
+        );
+        setIsRegistering(false);
+        return;
+      }
+
+      await supabase.auth.refreshSession().catch(() => null);
       window.location.assign("/institute/dashboard");
     } catch {
       setRegError("Network error during registration. Please try again.");
@@ -162,9 +185,31 @@ export function InstituteRegisterCard() {
         return;
       }
 
+      const setupRes = await completeInstituteRegistrationAction({
+        fullName: fullName.trim(),
+        instituteName: instituteName.trim(),
+        coachingType: "Coaching Institute",
+        subjects: subjects.trim() || null,
+        city: city.trim() || null,
+      });
+
+      if (!setupRes.success) {
+        setRegError(
+          setupRes.error ||
+            "Email verified, but institute setup could not finish. Please sign in to complete setup.",
+        );
+        setIsVerifyingOtp(false);
+        return;
+      }
+
+      await supabase.auth.refreshSession().catch(() => null);
       window.location.assign("/institute/dashboard");
-    } catch {
-      setRegError("Network error while verifying OTP. Please try again.");
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Network error while verifying OTP. Please try again.";
+      setRegError(message);
       setIsVerifyingOtp(false);
     }
   };
@@ -198,7 +243,7 @@ export function InstituteRegisterCard() {
   return (
     <>
       {/* =================================================================
-          1. DEDICATED MOBILE UI (< 768px): Aurora Prism Glass (Exact Match)
+1. DEDICATED MOBILE UI (< 768px): Aurora Prism Glass (Exact Match)
          ================================================================= */}
       <div className="studyos-mobile-entrance relative mx-auto w-full max-w-[390px] md:hidden">
         <div
@@ -554,7 +599,7 @@ export function InstituteRegisterCard() {
       </div>
 
       {/* =================================================================
-          2. DESKTOP UI (>= 768px): Exact Diagonal Curtain Card Match
+2. DESKTOP UI (>= 768px): Exact Diagonal Curtain Card Match
          ================================================================= */}
       <div className="studyos-auth-shell hidden md:block">
         <main className="studyos-auth-card active" id="instituteAuthCard">

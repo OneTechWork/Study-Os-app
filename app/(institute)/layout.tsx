@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { after, connection } from "next/server";
 import type { SubjectColor } from "@/types";
 import { createClient } from "@/lib/supabase/server";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 import {
   createAdminClient,
   hasAdminClientConfig,
@@ -75,7 +76,8 @@ async function AuthenticatedInstitute({
     redirect("/login");
   }
 
-  if (user.app_metadata?.role !== "institute") {
+  const { isInstituteOwner } = await resolveAndSyncUserRole(user, supabase);
+  if (!isInstituteOwner) {
     redirect("/dashboard");
   }
 

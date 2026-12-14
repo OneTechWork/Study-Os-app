@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 import {
   JoinInstituteCard,
   type PublicBatchOption,
@@ -71,8 +72,11 @@ async function JoinInstituteResolver({
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (user?.app_metadata?.role === "institute") {
-    redirect("/institute/dashboard");
+  if (user) {
+    const { isInstituteOwner } = await resolveAndSyncUserRole(user, supabase);
+    if (isInstituteOwner) {
+      redirect("/institute/dashboard");
+    }
   }
 
   const [{ data: batchRows }, existingLinkRes, profileRes] = await Promise.all([

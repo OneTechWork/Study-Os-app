@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 
 export interface RecoveryActionResult {
   success: boolean;
@@ -109,14 +110,11 @@ export async function completePasswordResetAction(
     };
   }
 
-  const redirectTo =
-    user.app_metadata?.role === "institute"
-      ? "/institute/dashboard"
-      : "/dashboard";
+  const { targetHome } = await resolveAndSyncUserRole(user, supabase);
 
   return {
     success: true,
     message: "Password updated successfully! Redirecting to your workspace...",
-    redirectTo,
+    redirectTo: targetHome,
   };
 }

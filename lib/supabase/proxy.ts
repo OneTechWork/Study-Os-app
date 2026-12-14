@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 
 const STUDENT_PREFIXES = [
   "/dashboard",
@@ -18,8 +19,12 @@ const INSTITUTE_PREFIX = "/institute";
 const AUTH_ROUTES = [
   "/login",
   "/register",
+  "/register/institute",
+  "/signup",
   "/auth/login",
   "/auth/register",
+  "/institute/login",
+  "/institute/register",
 ];
 
 function isStudentPath(pathname: string) {
@@ -31,6 +36,15 @@ function isStudentPath(pathname: string) {
 function isInstitutePath(pathname: string) {
   return (
     pathname === INSTITUTE_PREFIX || pathname.startsWith(`${INSTITUTE_PREFIX}/`)
+  );
+}
+
+function isInstituteAuthPath(pathname: string) {
+  return (
+    pathname === "/institute/login" ||
+    pathname.startsWith("/institute/login/") ||
+    pathname === "/institute/register" ||
+    pathname.startsWith("/institute/register/")
   );
 }
 
@@ -80,9 +94,13 @@ export async function updateSession(request: NextRequest) {
 
   const isStudentRoute = isStudentPath(pathname);
   const isInstituteRoute = isInstitutePath(pathname);
+  const isProtectedInstituteRoute =
+    isInstituteRoute && !isInstituteAuthPath(pathname);
   const isAuthRoute = AUTH_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
+  const isServerActionRequest =
+    request.method !== "GET" || Boolean(request.headers.get("next-action"));
 
   function redirectWithCookies(targetUrl: URL) {
     const redirectResponse = NextResponse.redirect(targetUrl);
@@ -92,32 +110,33 @@ export async function updateSession(request: NextRequest) {
     return redirectResponse;
   }
 
-  // 1. Bina login ke Student ya Institute routes kholne par /login bhejein
-  if (!user && (isStudentRoute || isInstituteRoute)) {
+  // 1. Require authentication for Student workspace & protected Institute routes
+  if (!user && (isStudentRoute || isProtectedInstituteRoute)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("redirectTo", pathname);
     return redirectWithCookies(loginUrl);
   }
 
-  // 2. Logged-in user ka role check karke sahi dashboard par bhejein
+  // 2. Check Institute ownership + self-heal role and enforce cross-portal protection
   if (user) {
-    const role =
-      user.app_metadata?.role === "institute" ? "institute" : "student";
-    const homePath =
-      role === "institute" ? "/institute/dashboard" : "/dashboard";
+    const { isInstituteOwner, targetHome } = await resolveAndSyncUserRole(
+      user,
+      supabase,
+    );
 
-    // Login, Register (/register, /register/institute), ya Forgot Password se role dashboard par bhejein
-    if (isAuthRoute) {
+    if (isAuthRoute && !isServerActionRequest) {
       const requestedRedirect = searchParams.get("redirectTo");
       const validRedirect =
         requestedRedirect &&
         requestedRedirect.startsWith("/") &&
         !requestedRedirect.startsWith("//") &&
-        ((role === "institute" && isInstitutePath(requestedRedirect)) ||
-          (role === "student" && isStudentPath(requestedRedirect)))
+        ((isInstituteOwner && isInstitutePath(requestedRedirect)) ||
+          (!isInstituteOwner &&
+            (isStudentPath(requestedRedirect) ||
+              requestedRedirect.startsWith("/join/"))))
           ? requestedRedirect
-          : homePath;
+          : targetHome;
 
       const targetUrl = request.nextUrl.clone();
       targetUrl.pathname = validRedirect;
@@ -125,15 +144,13 @@ export async function updateSession(request: NextRequest) {
       return redirectWithCookies(targetUrl);
     }
 
-    // Institute account ko Student routes kholne se rokein
-    if (role === "institute" && isStudentRoute) {
+    if (isInstituteOwner && isStudentRoute && !isServerActionRequest) {
       const instUrl = request.nextUrl.clone();
       instUrl.pathname = "/institute/dashboard";
       return redirectWithCookies(instUrl);
     }
 
-    // Student account ko Institute routes kholne se rokein
-    if (role === "student" && isInstituteRoute) {
+    if (!isInstituteOwner && isProtectedInstituteRoute && !isServerActionRequest) {
       const studentUrl = request.nextUrl.clone();
       studentUrl.pathname = "/dashboard";
       return redirectWithCookies(studentUrl);
