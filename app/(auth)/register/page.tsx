@@ -20,21 +20,15 @@ function AuthGlassSkeleton() {
   );
 }
 
-interface RegisterChooserPageProps {
-  searchParams: Promise<{ role?: string }>;
-}
-
-export default async function RegisterChooserPage({
+async function RegisterContent({
   searchParams,
-}: RegisterChooserPageProps) {
+}: {
+  searchParams: Promise<{ role?: string }>;
+}) {
   const params = await searchParams;
 
   if (params?.role === "student") {
-    return (
-      <React.Suspense fallback={<AuthGlassSkeleton />}>
-        <SlidingAuthCard initialMode="register" />
-      </React.Suspense>
-    );
+    return <SlidingAuthCard initialMode="register" />;
   }
 
   return (
@@ -111,5 +105,19 @@ export default async function RegisterChooserPage({
         </p>
       </div>
     </div>
+  );
+}
+
+interface RegisterChooserPageProps {
+  searchParams: Promise<{ role?: string }>;
+}
+
+export default function RegisterChooserPage({
+  searchParams,
+}: RegisterChooserPageProps) {
+  return (
+    <React.Suspense fallback={<AuthGlassSkeleton />}>
+      <RegisterContent searchParams={searchParams} />
+    </React.Suspense>
   );
 }
