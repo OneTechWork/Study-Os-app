@@ -22,7 +22,7 @@ export default function RegisterChooserPage() {
         <div className="grid md:grid-cols-2 gap-6">
           {/* Student Card */}
           <Link
-            href="/register/student"
+            href="/register"
             className="group rounded-2xl bg-white/[0.04] border border-white/10 hover:border-cyan-400/50 p-7 backdrop-blur-xl transition-all hover:-translate-y-1 flex flex-col justify-between"
           >
             <div>
