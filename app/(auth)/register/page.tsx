@@ -1,19 +1,36 @@
 import * as React from "react";
 import Link from "next/link";
-import { GraduationCap, Building2, ArrowRight, Sparkles } from "lucide-react";
+import { Instrument_Serif } from "next/font/google";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Check,
+  GraduationCap,
+} from "lucide-react";
 import { SlidingAuthCard } from "@/components/auth/sliding-auth-card";
+import { StudyOsIcon } from "@/components/marketing/studyos-icon";
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  display: "swap",
+});
 
 function AuthGlassSkeleton() {
   return (
-    <div
-      aria-busy="true"
-      aria-label="Loading StudyOS"
-      className="mx-auto w-full max-w-[390px] rounded-[28px] bg-gradient-to-b from-violet-400/40 via-purple-500/20 to-white/10 p-[1.5px] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.85),0_0_42px_-10px_rgba(139,92,246,0.35)] md:max-w-[780px] md:rounded-[24px]"
-    >
-      <div className="flex h-[430px] w-full items-center justify-center rounded-[26.5px] bg-[#0a0e1d]/90 backdrop-blur-2xl md:h-[520px] md:rounded-[22.5px]">
-        <div className="relative flex h-11 w-11 items-center justify-center">
-          <span className="absolute inset-0 animate-ping rounded-full bg-violet-500/20" />
-          <span className="h-9 w-9 animate-spin rounded-full border-2 border-violet-400/25 border-t-violet-400" />
+    <div className="flex min-h-screen w-full items-center justify-center bg-[#050508] p-4">
+      <div
+        aria-busy="true"
+        aria-label="Loading StudyOS"
+        className="mx-auto w-full max-w-[390px] rounded-[28px] border border-white/[0.1] bg-[#08080D]/90 p-[1px] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.9),0_0_48px_-16px_rgba(139,92,246,0.3)] backdrop-blur-2xl md:max-w-[780px] md:rounded-[26px]"
+      >
+        <div className="flex h-[430px] w-full items-center justify-center md:h-[520px]">
+          <div className="relative flex h-11 w-11 items-center justify-center">
+            <span className="absolute inset-0 animate-ping rounded-full bg-violet-500/20" />
+            <span className="h-9 w-9 animate-spin rounded-full border-2 border-white/15 border-t-violet-300" />
+          </div>
         </div>
       </div>
     </div>
@@ -32,77 +49,195 @@ async function RegisterContent({
   }
 
   return (
-    <div className="min-h-screen bg-[#0D1324] text-white flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="w-full max-w-3xl relative z-10">
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/10 border border-violet-500/20 text-violet-300 text-xs font-medium mb-4">
-            <Sparkles className="w-3.5 h-3.5" />
-            StudyOS Ecosystem
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
-            Choose Your StudyOS Account
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#050508] px-4 py-12 text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white sm:px-6">
+      {/* Subtle Royal-Violet Glow + Halftone Dot Texture (standalone) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute left-1/2 top-0 h-[480px] w-[820px] -translate-x-1/2 rounded-full bg-violet-700/[0.16] blur-[130px]" />
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              "radial-gradient(rgba(167, 139, 250, 0.2) 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+            WebkitMaskImage:
+              "radial-gradient(ellipse 62% 56% at 50% 24%, #000 18%, transparent 78%)",
+            maskImage:
+              "radial-gradient(ellipse 62% 56% at 50% 24%, #000 18%, transparent 78%)",
+          }}
+        />
+      </div>
+
+      {/* Minimal Top Navigation Row */}
+      <div className="relative z-10 mb-8 flex w-full max-w-4xl items-center justify-between">
+        <Link
+          href="/"
+          className="group inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-xs font-medium text-zinc-400 backdrop-blur-md transition-colors hover:border-white/20 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+          <span>Home</span>
+        </Link>
+
+        <Link href="/" className="inline-flex items-center gap-2">
+          <StudyOsIcon priority className="h-8 w-8" />
+          <span className="text-sm font-semibold tracking-tight text-white">
+            StudyOS
+          </span>
+        </Link>
+
+        <Link
+          href="/login"
+          className="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-white"
+        >
+          Sign in
+        </Link>
+      </div>
+
+      {/* Main Content */}
+      <div className="relative z-10 w-full max-w-4xl">
+        <div className="mx-auto mb-10 max-w-2xl text-center sm:mb-12">
+          <p className="font-mono text-[11px] uppercase tracking-[0.26em] text-violet-200/85">
+            StudyOS Ecosystem · Early Access
+          </p>
+          <h1
+            className={`${instrumentSerif.className} mt-3 text-[clamp(2.5rem,5.8vw,4.1rem)] font-normal leading-[1.04] tracking-[-0.02em] text-white`}
+          >
+            Choose your StudyOS{" "}
+            <em className="italic text-violet-200">workspace.</em>
           </h1>
-          <p className="text-slate-400 mt-2 text-sm sm:text-base">
-            Create a personal Student workspace or set up a connected Coaching
-            &amp; Institute Command Center.
+          <p className="mx-auto mt-3.5 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
+            Start a private self-study workspace or launch a connected coaching
+            command center—both at ₹0 during Early Access.
           </p>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-6">
+        {/* Two Portal Cards */}
+        <div className="grid gap-5 md:grid-cols-2">
           {/* Student Card */}
           <Link
             href="/register?role=student"
-            className="group rounded-2xl bg-white/[0.04] border border-white/10 hover:border-cyan-400/50 p-7 backdrop-blur-xl transition-all hover:-translate-y-1 flex flex-col justify-between"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-[28px] border border-white/[0.1] bg-[#0B0B11]/90 p-7 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400/40 hover:bg-[#0E0E17] sm:p-8"
           >
+            {/* Top specular rim highlight */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/35 to-transparent opacity-60 transition-opacity group-hover:opacity-100"
+            />
+
             <div>
-              <div className="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-300 mb-5">
-                <GraduationCap className="w-6 h-6" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
+                  <GraduationCap className="h-5 w-5" />
+                </div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                  01 · Personal OS
+                </span>
               </div>
-              <h2 className="text-xl font-semibold">Student Account</h2>
-              <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+
+              <h2 className="mt-6 text-xl font-semibold tracking-tight text-white">
+                Student Account
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
                 Track daily self-study hours, Strict Lockdown focus sessions,
-                auto-resetting homework, exam readiness, and connect with your
+                auto-resetting routines, exam readiness, and connect with your
                 coaching via Sync Key.
               </p>
+
+              <ul className="mt-5 space-y-2 border-t border-white/[0.07] pt-5 text-xs text-zinc-300">
+                <li className="flex items-center gap-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                  <span>Private Study Vault &amp; notes (RLS isolated)</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                  <span>12:00 AM auto-resetting habits &amp; streaks</span>
+                </li>
+              </ul>
             </div>
-            <div className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-cyan-300 group-hover:gap-3 transition-all">
-              Register as Student <ArrowRight className="w-4 h-4" />
+
+            <div className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-[#09090B] transition-colors group-hover:bg-zinc-200">
+              <span>Register as Student</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </div>
           </Link>
 
           {/* Institute / Teacher Card */}
           <Link
             href="/register/institute"
-            className="group rounded-2xl bg-white/[0.04] border border-white/10 hover:border-violet-400/50 p-7 backdrop-blur-xl transition-all hover:-translate-y-1 flex flex-col justify-between"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-[28px] border border-white/[0.1] bg-[#0B0B11]/90 p-7 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-violet-400/45 hover:bg-[#0E0E17] sm:p-8"
           >
+            {/* Top specular rim highlight */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-violet-300/40 to-transparent opacity-60 transition-opacity group-hover:opacity-100"
+            />
+
             <div>
-              <div className="w-12 h-12 rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center text-violet-300 mb-5">
-                <Building2 className="w-6 h-6" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-300">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                  02 · Command Center
+                </span>
               </div>
-              <h2 className="text-xl font-semibold">
+
+              <h2 className="mt-6 text-xl font-semibold tracking-tight text-white">
                 Teacher / Institute Account
               </h2>
-              <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-                Connect students via Sync Key, manage multi-day coaching
-                batches, assign homework &amp; tests with lock-screen push
-                alerts, and monitor live student analytics.
+              <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                Connect students via one Sync Key, manage multi-day coaching
+                batches, push homework &amp; tests with lock-screen alerts, and
+                monitor live analytics.
               </p>
+
+              <ul className="mt-5 space-y-2 border-t border-white/[0.07] pt-5 text-xs text-zinc-300">
+                <li className="flex items-center gap-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                  <span>Unique 6-character Sync Key onboarding</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                  <span>360° cohort momentum &amp; drop-off diagnostics</span>
+                </li>
+              </ul>
             </div>
-            <div className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-violet-300 group-hover:gap-3 transition-all">
-              Register Your Institute <ArrowRight className="w-4 h-4" />
+
+            <div className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/[0.16] bg-white/[0.05] py-3 text-sm font-semibold text-white transition-colors group-hover:border-violet-300/50 group-hover:bg-white/[0.1]">
+              <span>Register Your Institute</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </div>
           </Link>
         </div>
 
-        <p className="text-center text-sm text-slate-400 mt-8">
-          Already have a Student or Institute account?{" "}
-          <Link
-            href="/login"
-            className="text-violet-300 hover:underline font-medium"
-          >
-            Sign in here
-          </Link>
-        </p>
+        {/* Footer Links & Legal Consent */}
+        <div className="mt-9 space-y-3 text-center">
+          <p className="text-sm text-zinc-400">
+            Already have a Student or Institute account?{" "}
+            <Link
+              href="/login"
+              className="border-b border-violet-300/50 pb-0.5 font-medium text-violet-200 transition-colors hover:border-white hover:text-white"
+            >
+              Sign in here
+            </Link>
+          </p>
+          <p className="font-mono text-[10px] text-zinc-500">
+            By continuing, you agree to StudyOS&apos;s{" "}
+            <Link
+              href="/terms"
+              className="underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
+            >
+              Terms &amp; Conditions
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="/privacy"
+              className="underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </div>
       </div>
     </div>
   );
