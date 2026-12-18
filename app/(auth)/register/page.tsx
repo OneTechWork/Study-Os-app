@@ -20,7 +20,7 @@ const instrumentSerif = Instrument_Serif({
 
 function AuthGlassSkeleton() {
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-[#050508] p-4">
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-[#050508] p-4">
       <div
         aria-busy="true"
         aria-label="Loading StudyOS"
@@ -49,10 +49,10 @@ async function RegisterContent({
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#050508] px-4 py-12 text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white sm:px-6">
-      {/* Subtle Royal-Violet Glow + Halftone Dot Texture (standalone) */}
+    <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#050508] px-4 py-6 text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white sm:px-6 sm:py-8">
+      {/* Subtle Royal-Violet Glow + Halftone Dot Texture */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute left-1/2 top-0 h-[480px] w-[820px] -translate-x-1/2 rounded-full bg-violet-700/[0.16] blur-[130px]" />
+        <div className="absolute left-1/2 top-0 h-[460px] w-[820px] -translate-x-1/2 rounded-full bg-violet-700/[0.16] blur-[130px]" />
         <div
           className="absolute inset-0"
           style={{
@@ -60,25 +60,25 @@ async function RegisterContent({
               "radial-gradient(rgba(167, 139, 250, 0.2) 1px, transparent 1px)",
             backgroundSize: "20px 20px",
             WebkitMaskImage:
-              "radial-gradient(ellipse 62% 56% at 50% 24%, #000 18%, transparent 78%)",
+              "radial-gradient(ellipse 64% 58% at 50% 24%, #000 18%, transparent 78%)",
             maskImage:
-              "radial-gradient(ellipse 62% 56% at 50% 24%, #000 18%, transparent 78%)",
+              "radial-gradient(ellipse 64% 58% at 50% 24%, #000 18%, transparent 78%)",
           }}
         />
       </div>
 
-      {/* Minimal Top Navigation Row */}
-      <div className="relative z-10 mb-8 flex w-full max-w-4xl items-center justify-between">
+      {/* Centered Top Navigation Row */}
+      <div className="relative z-10 mb-6 grid w-full max-w-4xl grid-cols-[1fr_auto_1fr] items-center sm:mb-7">
         <Link
           href="/"
-          className="group inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-xs font-medium text-zinc-400 backdrop-blur-md transition-colors hover:border-white/20 hover:text-white"
+          className="group inline-flex justify-self-start items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors hover:border-white/20 hover:text-white sm:px-3.5"
         >
           <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
           <span>Home</span>
         </Link>
 
         <Link href="/" className="inline-flex items-center gap-2">
-          <StudyOsIcon priority className="h-8 w-8" />
+          <StudyOsIcon priority className="h-7 w-7 sm:h-8 sm:w-8" />
           <span className="text-sm font-semibold tracking-tight text-white">
             StudyOS
           </span>
@@ -86,7 +86,7 @@ async function RegisterContent({
 
         <Link
           href="/login"
-          className="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-white"
+          className="justify-self-end rounded-full px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:text-white"
         >
           Sign in
         </Link>
@@ -94,30 +94,29 @@ async function RegisterContent({
 
       {/* Main Content */}
       <div className="relative z-10 w-full max-w-4xl">
-        <div className="mx-auto mb-10 max-w-2xl text-center sm:mb-12">
-          <p className="font-mono text-[11px] uppercase tracking-[0.26em] text-violet-200/85">
+        <div className="mx-auto mb-7 max-w-2xl text-center sm:mb-9">
+          <p className="font-mono text-[11px] uppercase tracking-[0.26em] text-violet-200/90">
             StudyOS Ecosystem · Early Access
           </p>
           <h1
-            className={`${instrumentSerif.className} mt-3 text-[clamp(2.5rem,5.8vw,4.1rem)] font-normal leading-[1.04] tracking-[-0.02em] text-white`}
+            className={`${instrumentSerif.className} mt-2.5 text-[clamp(2.35rem,5.4vw,3.9rem)] font-normal leading-[1.03] tracking-[-0.02em] text-white`}
           >
             Choose your StudyOS{" "}
             <em className="italic text-violet-200">workspace.</em>
           </h1>
-          <p className="mx-auto mt-3.5 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
+          <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-zinc-400">
             Start a private self-study workspace or launch a connected coaching
             command center—both at ₹0 during Early Access.
           </p>
         </div>
 
         {/* Two Portal Cards */}
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 md:gap-5">
           {/* Student Card */}
           <Link
             href="/register?role=student"
-            className="group relative flex flex-col justify-between overflow-hidden rounded-[28px] border border-white/[0.1] bg-[#0B0B11]/90 p-7 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400/40 hover:bg-[#0E0E17] sm:p-8"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-white/[0.1] bg-[#0B0B11]/90 p-6 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400/40 hover:bg-[#0E0E17] sm:p-7"
           >
-            {/* Top specular rim highlight */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/35 to-transparent opacity-60 transition-opacity group-hover:opacity-100"
@@ -125,15 +124,15 @@ async function RegisterContent({
 
             <div>
               <div className="flex items-center justify-between gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
                   <GraduationCap className="h-5 w-5" />
                 </div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                   01 · Personal OS
                 </span>
               </div>
 
-              <h2 className="mt-6 text-xl font-semibold tracking-tight text-white">
+              <h2 className="mt-5 text-xl font-semibold tracking-tight text-white">
                 Student Account
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">
@@ -142,19 +141,19 @@ async function RegisterContent({
                 coaching via Sync Key.
               </p>
 
-              <ul className="mt-5 space-y-2 border-t border-white/[0.07] pt-5 text-xs text-zinc-300">
-                <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+              <ul className="mt-4 space-y-2 border-t border-white/[0.07] pt-4 text-xs leading-relaxed text-zinc-300">
+                <li className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
                   <span>Private Study Vault &amp; notes (RLS isolated)</span>
                 </li>
-                <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                <li className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
                   <span>12:00 AM auto-resetting habits &amp; streaks</span>
                 </li>
               </ul>
             </div>
 
-            <div className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-[#09090B] transition-colors group-hover:bg-zinc-200">
+            <div className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-white py-2.5 text-sm font-semibold text-[#09090B] transition-colors group-hover:bg-zinc-200 sm:py-3">
               <span>Register as Student</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -163,9 +162,8 @@ async function RegisterContent({
           {/* Institute / Teacher Card */}
           <Link
             href="/register/institute"
-            className="group relative flex flex-col justify-between overflow-hidden rounded-[28px] border border-white/[0.1] bg-[#0B0B11]/90 p-7 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-violet-400/45 hover:bg-[#0E0E17] sm:p-8"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-white/[0.1] bg-[#0B0B11]/90 p-6 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-violet-400/45 hover:bg-[#0E0E17] sm:p-7"
           >
-            {/* Top specular rim highlight */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-violet-300/40 to-transparent opacity-60 transition-opacity group-hover:opacity-100"
@@ -173,15 +171,15 @@ async function RegisterContent({
 
             <div>
               <div className="flex items-center justify-between gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-300">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-300">
                   <Building2 className="h-5 w-5" />
                 </div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                   02 · Command Center
                 </span>
               </div>
 
-              <h2 className="mt-6 text-xl font-semibold tracking-tight text-white">
+              <h2 className="mt-5 text-xl font-semibold tracking-tight text-white">
                 Teacher / Institute Account
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-zinc-400">
@@ -190,19 +188,19 @@ async function RegisterContent({
                 monitor live analytics.
               </p>
 
-              <ul className="mt-5 space-y-2 border-t border-white/[0.07] pt-5 text-xs text-zinc-300">
-                <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+              <ul className="mt-4 space-y-2 border-t border-white/[0.07] pt-4 text-xs leading-relaxed text-zinc-300">
+                <li className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
                   <span>Unique 6-character Sync Key onboarding</span>
                 </li>
-                <li className="flex items-center gap-2">
-                  <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                <li className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
                   <span>360° cohort momentum &amp; drop-off diagnostics</span>
                 </li>
               </ul>
             </div>
 
-            <div className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/[0.16] bg-white/[0.05] py-3 text-sm font-semibold text-white transition-colors group-hover:border-violet-300/50 group-hover:bg-white/[0.1]">
+            <div className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/[0.16] bg-white/[0.05] py-2.5 text-sm font-semibold text-white transition-colors group-hover:border-violet-300/50 group-hover:bg-white/[0.1] sm:py-3">
               <span>Register Your Institute</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -210,28 +208,28 @@ async function RegisterContent({
         </div>
 
         {/* Footer Links & Legal Consent */}
-        <div className="mt-9 space-y-3 text-center">
+        <div className="mt-6 space-y-2 text-center sm:mt-7">
           <p className="text-sm text-zinc-400">
             Already have a Student or Institute account?{" "}
             <Link
               href="/login"
-              className="border-b border-violet-300/50 pb-0.5 font-medium text-violet-200 transition-colors hover:border-white hover:text-white"
+              className="whitespace-nowrap border-b border-violet-300/50 pb-0.5 font-medium text-violet-200 transition-colors hover:border-white hover:text-white"
             >
               Sign in here
             </Link>
           </p>
-          <p className="font-mono text-[10px] text-zinc-500">
+          <p className="font-mono text-[10px] leading-relaxed text-zinc-500">
             By continuing, you agree to StudyOS&apos;s{" "}
             <Link
               href="/terms"
-              className="underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
+              className="whitespace-nowrap underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
             >
               Terms &amp; Conditions
             </Link>{" "}
             and{" "}
             <Link
               href="/privacy"
-              className="underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
+              className="whitespace-nowrap underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-300"
             >
               Privacy Policy
             </Link>
