@@ -1,0 +1,58 @@
+.font-editorial {
+  font-family: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
+}
+
+/* NotchNook-style subtle halftone dot texture (fade-masked) */
+.bg-halftone-violet {
+  background-image: radial-gradient(
+    rgba(167, 139, 250, 0.22) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 62% 58% at 50% 34%,
+    #000 18%,
+    transparent 78%
+  );
+  mask-image: radial-gradient(
+    ellipse 62% 58% at 50% 34%,
+    #000 18%,
+    transparent 78%
+  );
+}
+
+/* Melts hero monolith black void seamlessly into #050508 */
+.mask-monolith-edge {
+  -webkit-mask-image: radial-gradient(
+    ellipse 52% 62% at 50% 50%,
+    #000 66%,
+    transparent 99%
+  );
+  mask-image: radial-gradient(
+    ellipse 52% 62% at 50% 50%,
+    #000 66%,
+    transparent 99%
+  );
+}
+
+@keyframes scanlineMove {
+  0%,
+  100% {
+    transform: translateX(0%);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateX(100%);
+    opacity: 1;
+  }
+}
+
+.animate-scanline {
+  animation: scanlineMove 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scanline {
+    animation: none;
+  }
+}
