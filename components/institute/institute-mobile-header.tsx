@@ -106,14 +106,14 @@ export function InstituteMobileHeader({
 
   return (
     <>
-      <header className="fixed top-0 inset-x-0 z-30 px-3 pt-3 lg:hidden">
-        <div className="flex h-16 items-center justify-between gap-2.5 rounded-2xl border border-white/[0.1] bg-gradient-to-r from-white/[0.06] via-[#0f172a]/75 to-white/[0.04] px-4 shadow-[0_14px_34px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl">
+      <header className="fixed inset-x-0 top-0 z-30 px-3 pt-3 lg:hidden">
+        <div className="flex h-[58px] items-center justify-between gap-2 rounded-2xl border border-white/[0.1] bg-gradient-to-r from-white/[0.06] via-[#0f172a]/75 to-white/[0.04] px-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-2xl sm:h-16 sm:gap-3 sm:px-3.5">
           {/* Left: Glowing StudyOS Emblem + Dynamic Institute Page Title */}
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <Link
               href="/institute/dashboard"
               aria-label="StudyOS Institute Home"
-              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-violet-300/45 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 shadow-[0_0_20px_rgba(139,92,246,0.55),inset_0_1px_1px_rgba(255,255,255,0.35)] active:scale-95 transition-transform"
+              className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-violet-300/45 bg-gradient-to-br from-violet-600 via-purple-600 to-fuchsia-600 shadow-[0_0_20px_rgba(139,92,246,0.55),inset_0_1px_1px_rgba(255,255,255,0.35)] transition-transform active:scale-95 sm:h-10 sm:w-10"
             >
               <Image
                 src="/icons/icon-96.png"
@@ -126,24 +126,26 @@ export function InstituteMobileHeader({
               />
             </Link>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 leading-none">
+                <span className="shrink-0 whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.12em] text-cyan-300">
                   Institute OS
                 </span>
-                <span className="text-[10px] text-slate-500">•</span>
-                <span className="truncate text-[10px] font-medium text-slate-400">
+                <span className="hidden text-[10px] text-slate-500 sm:inline">
+                  •
+                </span>
+                <span className="hidden truncate text-[10px] font-medium text-slate-400 sm:inline">
                   {institute.name}
                 </span>
               </div>
-              <h1 className="truncate text-base font-bold tracking-tight text-white leading-tight">
+              <h1 className="mt-0.5 truncate text-[14.5px] font-bold leading-[1.2] tracking-tight text-white sm:text-base">
                 {currentNav.label}
               </h1>
             </div>
           </div>
 
           {/* Right: Circular Glass Search, Lock-Screen Bell & Glowing Monogram Avatar */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => {
@@ -151,7 +153,7 @@ export function InstituteMobileHeader({
                 setAlertsOpen(false);
               }}
               aria-label="Search students and batches"
-              className="inline-flex h-9.5 w-9.5 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-slate-300 active:scale-95 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white cursor-pointer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white active:scale-95 sm:h-9.5 sm:w-9.5 cursor-pointer"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -163,11 +165,11 @@ export function InstituteMobileHeader({
                 setSearchOpen(false);
               }}
               aria-label="Notifications and Lock-Screen Push"
-              className="relative inline-flex h-9.5 w-9.5 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-slate-300 active:scale-95 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white cursor-pointer"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white active:scale-95 sm:h-9.5 sm:w-9.5 cursor-pointer"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-violet-500 to-purple-600 px-1 font-mono text-[9px] font-bold text-white shadow-[0_0_10px_rgba(139,92,246,0.85)]">
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-violet-500 to-purple-600 px-1 font-mono text-[9px] font-bold leading-none text-white ring-2 ring-[#0b1020] shadow-[0_0_10px_rgba(139,92,246,0.85)]">
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
               )}
@@ -177,12 +179,12 @@ export function InstituteMobileHeader({
               href="/institute/settings"
               aria-label="Institute Profile and Settings"
               className={cn(
-                "relative flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-full border text-xs font-bold active:scale-95 transition-transform",
+                "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-transform active:scale-95 sm:h-9.5 sm:w-9.5 sm:text-xs",
                 avatarStyle,
               )}
             >
               {initials}
-              <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full border border-[#0b1020] bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+              <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#0b1020] shadow-[0_0_6px_#34d399]" />
             </Link>
           </div>
         </div>
@@ -202,7 +204,7 @@ export function InstituteMobileHeader({
             className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
           >
             <div className="absolute left-6 top-16 h-48 w-48 rounded-full bg-violet-600/25 blur-[90px]" />
-            <div className="absolute right-6 bottom-20 h-48 w-48 rounded-full bg-cyan-500/20 blur-[90px]" />
+            <div className="absolute bottom-20 right-6 h-48 w-48 rounded-full bg-cyan-500/20 blur-[90px]" />
           </div>
 
           <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-4 py-3.5">
@@ -259,7 +261,7 @@ export function InstituteMobileHeader({
                         setSearchOpen(false);
                         setSearchQuery("");
                       }}
-                      className="glass-subcard flex items-center justify-between gap-3 rounded-2xl p-3.5 active:scale-[0.99] transition-all hover:border-violet-400/40"
+                      className="glass-subcard flex items-center justify-between gap-3 rounded-2xl p-3.5 transition-all hover:border-violet-400/40 active:scale-[0.99]"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-white">
