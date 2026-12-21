@@ -79,8 +79,10 @@ export function InstituteMobileHeader({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [searchOpen, alertsOpen]);
 
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
+
   const filteredResults = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     if (!q) return searchItems.slice(0, 6);
     return searchItems
       .filter(
@@ -90,7 +92,7 @@ export function InstituteMobileHeader({
           item.type.toLowerCase().includes(q),
       )
       .slice(0, 10);
-  }, [searchItems, searchQuery]);
+  }, [searchItems, deferredSearchQuery]);
 
   const initials =
     institute.name

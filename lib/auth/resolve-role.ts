@@ -18,6 +18,17 @@ export async function resolveAndSyncUserRole(
   user: User,
   clientFallback?: SupabaseClient,
 ): Promise<ResolvedUserRole> {
+  if (
+    user.app_metadata?.role === "institute" &&
+    user.user_metadata?.role === "institute"
+  ) {
+    return {
+      isInstituteOwner: true,
+      role: "institute",
+      targetHome: "/institute/dashboard",
+    };
+  }
+
   const admin = tryCreateAdminClient();
   const db = admin ?? clientFallback;
 

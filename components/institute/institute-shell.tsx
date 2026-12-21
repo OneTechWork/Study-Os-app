@@ -73,6 +73,13 @@ const QUICK_PILLS = [
   { label: "Tests", href: "/institute/exams" },
 ];
 
+const COMMAND_NAV_ITEMS = INSTITUTE_NAV_ITEMS.filter(
+  (item) => item.section === "Command",
+);
+const SYSTEM_NAV_ITEMS = INSTITUTE_NAV_ITEMS.filter(
+  (item) => item.section === "System",
+);
+
 const AVATAR_RING_CLASSES: Record<SubjectColor, string> = {
   violet:
     "bg-violet-500/25 border-violet-400/55 text-violet-100 shadow-[0_0_16px_rgba(139,92,246,0.45)]",
@@ -204,15 +211,14 @@ function InstituteChrome({
     setSidebarSearchFocused(false);
   }, [pathname]);
 
-  const commandItems = INSTITUTE_NAV_ITEMS.filter(
-    (item) => item.section === "Command",
-  );
-  const systemItems = INSTITUTE_NAV_ITEMS.filter(
-    (item) => item.section === "System",
-  );
+  const commandItems = COMMAND_NAV_ITEMS;
+  const systemItems = SYSTEM_NAV_ITEMS;
+
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
+  const deferredSidebarSearchQuery = React.useDeferredValue(sidebarSearchQuery);
 
   const filteredSearch = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     if (!q) return [];
     return searchItems
       .filter(
@@ -222,10 +228,10 @@ function InstituteChrome({
           item.type.toLowerCase().includes(q),
       )
       .slice(0, 7);
-  }, [searchItems, searchQuery]);
+  }, [searchItems, deferredSearchQuery]);
 
   const filteredSidebarSearch = React.useMemo(() => {
-    const q = sidebarSearchQuery.trim().toLowerCase();
+    const q = deferredSidebarSearchQuery.trim().toLowerCase();
     if (!q) return [];
     return searchItems
       .filter(
@@ -235,7 +241,7 @@ function InstituteChrome({
           item.type.toLowerCase().includes(q),
       )
       .slice(0, 5);
-  }, [searchItems, sidebarSearchQuery]);
+  }, [searchItems, deferredSidebarSearchQuery]);
 
   const initials =
     institute.name

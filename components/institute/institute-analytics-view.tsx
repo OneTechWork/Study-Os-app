@@ -172,6 +172,9 @@ export function InstituteAnalyticsView({
   // Student Leaderboard State
   const [sortBy, setSortBy] = React.useState<LeaderboardSortKey>("needs_boost");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
+  const deferredBatchDropdownSearch =
+    React.useDeferredValue(batchDropdownSearch);
 
   // Push Nudge Action State
   const [nudgingStudentId, setNudgingStudentId] = React.useState<string | null>(
@@ -231,14 +234,14 @@ export function InstituteAnalyticsView({
 
   // Filtered batches inside the 80+ batch dropdown
   const dropdownFilteredBatches = React.useMemo(() => {
-    const q = batchDropdownSearch.trim().toLowerCase();
+    const q = deferredBatchDropdownSearch.trim().toLowerCase();
     if (!q) return data.batches;
     return data.batches.filter(
       (b) =>
         b.name.toLowerCase().includes(q) ||
         b.subjectName.toLowerCase().includes(q),
     );
-  }, [data.batches, batchDropdownSearch]);
+  }, [data.batches, deferredBatchDropdownSearch]);
 
   // Scope students by active batch filter
   const scopedStudents = React.useMemo(() => {
@@ -399,7 +402,7 @@ export function InstituteAnalyticsView({
 
   // Student Leaderboard Sorting ("Needs Boost" puts weakest/inactive students at the top)
   const sortedLeaderboard = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const filtered = q
       ? scopedStudents.filter(
           (row) =>
@@ -1512,7 +1515,7 @@ export function InstituteAnalyticsView({
                     <Link
                       key={row.studentId}
                       href={`/institute/students/${row.studentId}`}
-                      className="glass-subcard group flex flex-col justify-between gap-3 rounded-2xl p-3.5 transition-all hover:border-violet-400/45 hover:bg-white/[0.06] sm:flex-row sm:items-center"
+                      className="glass-subcard glass-list-item group flex flex-col justify-between gap-3 rounded-2xl p-3.5 transition-all hover:border-violet-400/45 hover:bg-white/[0.06] sm:flex-row sm:items-center"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         {sortBy === "needs_boost" ? (

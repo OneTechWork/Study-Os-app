@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import type { TimetableRow } from "@/types/database";
 import type { TimetablePeriod } from "@/lib/constants/timetable";
 
@@ -9,13 +9,12 @@ function normalizeTimeToHHMM(rawTime: string): string {
 }
 
 export async function getUserTimetable(): Promise<TimetablePeriod[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (authError || !user) {
+  if (!user) {
     return [];
   }
 

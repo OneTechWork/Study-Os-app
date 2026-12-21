@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import { getServerRequestTimeZone } from "@/lib/timezone-server";
 import { getStartOfWeekInfo } from "@/lib/date-utils";
 import type { Subject, SubjectColor } from "@/types";
@@ -20,16 +20,13 @@ function normalizeColor(color: string): SubjectColor {
 }
 
 export async function getUserSubjects(): Promise<Subject[]> {
-  const [supabase, timeZone] = await Promise.all([
+  const [supabase, user, timeZone] = await Promise.all([
     createClient(),
+    getCachedServerUser(),
     getServerRequestTimeZone(),
   ]);
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (!user) {
     return [];
   }
 

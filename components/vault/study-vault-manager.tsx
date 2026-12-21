@@ -191,18 +191,21 @@ export function StudyVaultManager({
       .filter((item): item is VaultItem => Boolean(item));
   }, [items, deckIds]);
 
-  const practiceCount = React.useMemo(
-    () => items.filter((i) => i.status === "practice").length,
-    [items],
-  );
-  const masteredCount = React.useMemo(
-    () => items.filter((i) => i.status === "mastered").length,
-    [items],
-  );
-  const mistakeCount = React.useMemo(
-    () => items.filter((i) => i.category === "mistake").length,
-    [items],
-  );
+  const { practiceCount, masteredCount, mistakeCount } = React.useMemo(() => {
+    let practice = 0;
+    let mastered = 0;
+    let mistake = 0;
+    for (const item of items) {
+      if (item.status === "mastered") mastered += 1;
+      else practice += 1;
+      if (item.category === "mistake") mistake += 1;
+    }
+    return {
+      practiceCount: practice,
+      masteredCount: mastered,
+      mistakeCount: mistake,
+    };
+  }, [items]);
 
   const handleOpenNew = (defaultCategory: VaultCardCategory = "concept") => {
     setEditingItem(null);
@@ -367,7 +370,7 @@ export function StudyVaultManager({
       {/* Ambient Glowing Light Orbs */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[10%] top-12 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />

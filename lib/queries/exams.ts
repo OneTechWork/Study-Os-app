@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import type { ExamRow } from "@/types/database";
 import type { StudyExam } from "@/lib/constants/exams";
 
@@ -14,13 +14,12 @@ function clampReadiness(value: number | null | undefined): number {
 }
 
 export async function getUserExams(): Promise<StudyExam[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (authError || !user) {
+  if (!user) {
     return [];
   }
 

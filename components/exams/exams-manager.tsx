@@ -173,13 +173,40 @@ export function ExamsManager({
     null,
   );
 
-  const [updatingReadinessId, setUpdatingReadinessId] = React.useState<
-    string | null
-  >(null);
+  const [optimisticReadiness, setOptimisticReadiness] = React.useState<
+    Record<string, number>
+  >({});
+  const inFlightReadinessRef = React.useRef<Set<string>>(new Set());
+  const [updatingReadinessIds, setUpdatingReadinessIds] = React.useState<
+    Set<string>
+  >(() => new Set());
   const [deletingExam, setDeletingExam] = React.useState<StudyExam | null>(
     null,
   );
   const [isDeleting, setIsDeleting] = React.useState(false);
+
+  React.useEffect(() => {
+    setOptimisticReadiness((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const next: Record<string, number> = {};
+      for (const id of keys) {
+        if (inFlightReadinessRef.current.has(id)) {
+          next[id] = prev[id];
+        }
+      }
+      return Object.keys(next).length === keys.length ? prev : next;
+    });
+  }, [exams]);
+
+  const effectiveExams = React.useMemo(() => {
+    if (Object.keys(optimisticReadiness).length === 0) return exams;
+    return exams.map((exam) =>
+      typeof optimisticReadiness[exam.id] === "number"
+        ? { ...exam, readinessPercent: optimisticReadiness[exam.id] }
+        : exam,
+    );
+  }, [exams, optimisticReadiness]);
 
   const subjectById = React.useMemo(() => {
     const map = new Map<string, Subject>();
@@ -189,30 +216,38 @@ export function ExamsManager({
     return map;
   }, [subjects]);
 
-  const upcomingExams = React.useMemo(
-    () => exams.filter((e) => e.examDate >= todayStr),
-    [exams, todayStr],
-  );
-  const pastExams = React.useMemo(
-    () => exams.filter((e) => e.examDate < todayStr),
-    [exams, todayStr],
-  );
+  const { upcomingExams, pastExams, nextExamDays, averageReadiness } =
+    React.useMemo(() => {
+      const upcoming: StudyExam[] = [];
+      const past: StudyExam[] = [];
+      let readinessSum = 0;
 
-  const nextExamDays =
-    upcomingExams.length > 0
-      ? getDaysDifference(upcomingExams[0].examDate, todayStr)
-      : null;
+      for (const exam of effectiveExams) {
+        if (exam.examDate >= todayStr) {
+          upcoming.push(exam);
+          readinessSum += exam.readinessPercent;
+        } else {
+          past.push(exam);
+        }
+      }
 
-  const averageReadiness =
-    upcomingExams.length > 0
-      ? Math.round(
-          upcomingExams.reduce((sum, e) => sum + e.readinessPercent, 0) /
-            upcomingExams.length,
-        )
-      : 0;
+      const nextDays =
+        upcoming.length > 0
+          ? getDaysDifference(upcoming[0].examDate, todayStr)
+          : null;
+      const avgReady =
+        upcoming.length > 0 ? Math.round(readinessSum / upcoming.length) : 0;
+
+      return {
+        upcomingExams: upcoming,
+        pastExams: past,
+        nextExamDays: nextDays,
+        averageReadiness: avgReady,
+      };
+    }, [effectiveExams, todayStr]);
 
   const filteredExams = React.useMemo(() => {
-    return exams.filter((exam) => {
+    return effectiveExams.filter((exam) => {
       if (timeFilter === "upcoming" && exam.examDate < todayStr) return false;
       if (timeFilter === "past" && exam.examDate >= todayStr) return false;
       if (subjectFilter === "general" && exam.subjectId !== null) return false;
@@ -225,7 +260,7 @@ export function ExamsManager({
       }
       return true;
     });
-  }, [exams, timeFilter, subjectFilter, todayStr]);
+  }, [effectiveExams, timeFilter, subjectFilter, todayStr]);
 
   const handleOpenAdd = () => {
     setEditingExam(null);
@@ -280,24 +315,43 @@ export function ExamsManager({
   };
 
   const handleAdjustReadiness = async (exam: StudyExam, delta: number) => {
-    if (updatingReadinessId) return;
+    if (inFlightReadinessRef.current.has(exam.id)) return;
 
-    const nextValue = Math.max(0, Math.min(100, exam.readinessPercent + delta));
-    if (nextValue === exam.readinessPercent) return;
+    const currentValue = exam.readinessPercent;
+    const nextValue = Math.max(0, Math.min(100, currentValue + delta));
+    if (nextValue === currentValue) return;
 
-    setUpdatingReadinessId(exam.id);
+    inFlightReadinessRef.current.add(exam.id);
+    setUpdatingReadinessIds((prev) => new Set(prev).add(exam.id));
+    setOptimisticReadiness((prev) => ({ ...prev, [exam.id]: nextValue }));
 
     try {
       const result = await updateExamReadinessAction(exam.id, nextValue);
       if (!result.success) {
+        setOptimisticReadiness((prev) => {
+          const next = { ...prev };
+          delete next[exam.id];
+          return next;
+        });
         showToast(result.error ?? "Unable to update readiness.", "error");
       } else {
         router.refresh();
       }
     } catch {
+      setOptimisticReadiness((prev) => {
+        const next = { ...prev };
+        delete next[exam.id];
+        return next;
+      });
       showToast("Network error while updating readiness.", "error");
     } finally {
-      setUpdatingReadinessId(null);
+      inFlightReadinessRef.current.delete(exam.id);
+      setUpdatingReadinessIds((prev) => {
+        if (!prev.has(exam.id)) return prev;
+        const next = new Set(prev);
+        next.delete(exam.id);
+        return next;
+      });
     }
   };
 
@@ -327,7 +381,7 @@ export function ExamsManager({
       {/* Ambient Glowing Light Orbs Behind Glass Cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[12%] top-14 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />
@@ -561,7 +615,7 @@ export function ExamsManager({
               : null;
             const daysLeft = getDaysDifference(exam.examDate, todayStr);
             const countdown = getCountdownPill(daysLeft, examAlertDays);
-            const isUpdatingThis = updatingReadinessId === exam.id;
+            const isUpdatingThis = updatingReadinessIds.has(exam.id);
 
             const parsedSyllabus = parseExamSyllabus(exam.syllabusNotes);
             const hasChapters = parsedSyllabus.chapters.length > 0;

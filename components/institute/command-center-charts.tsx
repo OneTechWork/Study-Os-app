@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,21 @@ const SMOOTH_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 function useSafeSvgId(suffix: string): string {
   const reactId = React.useId();
   return `${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}-${suffix}`;
+}
+
+function formatAnimatedNumberValue(
+  val: number,
+  decimals: number,
+  prefix: string,
+  suffix: string,
+): string {
+  const safe = Number.isFinite(val) ? val : 0;
+  const factor = Math.pow(10, decimals);
+  const formatted =
+    decimals > 0
+      ? (Math.round(safe * factor) / factor).toFixed(decimals)
+      : String(Math.round(safe));
+  return `${prefix}${formatted}${suffix}`;
 }
 
 export function AnimatedNumber({
@@ -28,15 +44,24 @@ export function AnimatedNumber({
   durationMs?: number;
   className?: string;
 }) {
-  const [displayValue, setDisplayValue] = React.useState(0);
+  const spanRef = React.useRef<HTMLSpanElement | null>(null);
   const currentRef = React.useRef(0);
 
   React.useEffect(() => {
     const from = currentRef.current;
     const to = Number.isFinite(value) ? value : 0;
+    const el = spanRef.current;
+
     if (Math.abs(from - to) < 0.0001) {
       currentRef.current = to;
-      setDisplayValue(to);
+      if (el) {
+        el.textContent = formatAnimatedNumberValue(
+          to,
+          decimals,
+          prefix,
+          suffix,
+        );
+      }
       return;
     }
 
@@ -48,30 +73,36 @@ export function AnimatedNumber({
       const eased = 1 - Math.pow(1 - progress, 3);
       const next = from + (to - from) * eased;
       currentRef.current = next;
-      setDisplayValue(next);
+      if (spanRef.current) {
+        spanRef.current.textContent = formatAnimatedNumberValue(
+          next,
+          decimals,
+          prefix,
+          suffix,
+        );
+      }
       if (progress < 1) {
         rafId = window.requestAnimationFrame(tick);
       } else {
         currentRef.current = to;
-        setDisplayValue(to);
+        if (spanRef.current) {
+          spanRef.current.textContent = formatAnimatedNumberValue(
+            to,
+            decimals,
+            prefix,
+            suffix,
+          );
+        }
       }
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [value, durationMs]);
-
-  const factor = Math.pow(10, decimals);
-  const formatted =
-    decimals > 0
-      ? (Math.round(displayValue * factor) / factor).toFixed(decimals)
-      : String(Math.round(displayValue));
+  }, [value, decimals, prefix, suffix, durationMs]);
 
   return (
-    <span className={cn("tabular-nums", className)}>
-      {prefix}
-      {formatted}
-      {suffix}
+    <span ref={spanRef} className={cn("tabular-nums", className)}>
+      {formatAnimatedNumberValue(0, decimals, prefix, suffix)}
     </span>
   );
 }
@@ -161,15 +192,16 @@ export interface ComboChartDayPoint {
  *    - Dotted target curve (indigo/violet dashed)
  *    - Glowing Cyan -> Violet -> Pink logged study curve + subtle gradient fill
  */
-export function StudentStylePerformanceChart({
-  series,
-  activeTargetStudentCount = 1,
-  analyticsHref = "/institute/analytics",
-}: {
-  series: ComboChartDayPoint[];
-  activeTargetStudentCount?: number;
-  analyticsHref?: string;
-}) {
+export const StudentStylePerformanceChart = React.memo(
+  function StudentStylePerformanceChart({
+    series,
+    activeTargetStudentCount = 1,
+    analyticsHref = "/institute/analytics",
+  }: {
+    series: ComboChartDayPoint[];
+    activeTargetStudentCount?: number;
+    analyticsHref?: string;
+  }) {
   const uid = useSafeSvgId("student-perf");
   const [range, setRange] = React.useState<7 | 14 | 30>(14);
   const [hoverIdx, setHoverIdx] = React.useState<number | null>(null);
@@ -532,7 +564,7 @@ export function StudentStylePerformanceChart({
       </div>
     </div>
   );
-}
+});
 
 export interface DonutSliceItem {
   id: string;
@@ -549,17 +581,18 @@ export type DonutMode = "subject" | "batch" | "slot";
  *    - Centered total hours ("2.3h" / "30d total")
  *    - Inline horizontal dot legend at the bottom
  */
-export function StudentStyleDonutCard({
-  mode,
-  onModeChange,
-  slices,
-  middleTabLabel = "Batch",
-}: {
-  mode: DonutMode;
-  onModeChange: (m: DonutMode) => void;
-  slices: DonutSliceItem[];
-  middleTabLabel?: string;
-}) {
+export const StudentStyleDonutCard = React.memo(
+  function StudentStyleDonutCard({
+    mode,
+    onModeChange,
+    slices,
+    middleTabLabel = "Batch",
+  }: {
+    mode: DonutMode;
+    onModeChange: (m: DonutMode) => void;
+    slices: DonutSliceItem[];
+    middleTabLabel?: string;
+  }) {
   const [selectedIdx, setSelectedIdx] = React.useState<number | null>(null);
 
   React.useEffect(() => {
@@ -748,18 +781,19 @@ export function StudentStyleDonutCard({
       )}
     </div>
   );
-}
+});
 
 /**
  * 3. Student-Dashboard-Matched "30-Day Study Consistency" Pill-Block Heatmap
  */
-export function InstituteConsistencyHeatmap({
-  series,
-  directoryHref = "/institute/students",
-}: {
-  series: ComboChartDayPoint[];
-  directoryHref?: string;
-}) {
+export const InstituteConsistencyHeatmap = React.memo(
+  function InstituteConsistencyHeatmap({
+    series,
+    directoryHref = "/institute/students",
+  }: {
+    series: ComboChartDayPoint[];
+    directoryHref?: string;
+  }) {
   const [selectedIdx, setSelectedIdx] = React.useState<number | null>(null);
 
   const activeDaysCount = React.useMemo(
@@ -818,13 +852,13 @@ export function InstituteConsistencyHeatmap({
             <span>More</span>
           </div>
 
-          <a
+          <Link
             href={directoryHref}
             className="glass-subcard inline-flex min-h-[30px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-semibold text-slate-200 transition-colors hover:border-violet-400/50 hover:text-white"
           >
             <span>Student Roster</span>
             <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
-          </a>
+          </Link>
         </div>
       </div>
 
@@ -858,7 +892,7 @@ export function InstituteConsistencyHeatmap({
       </div>
     </div>
   );
-}
+});
 
 export const FocusVsHomeworkComboChart = StudentStylePerformanceChart;
 export const MultiModeGlowDonutChart = StudentStyleDonutCard;

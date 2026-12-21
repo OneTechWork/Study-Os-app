@@ -1,6 +1,6 @@
 import * as React from "react";
 import { connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import { StudyVaultManager } from "@/components/vault/study-vault-manager";
 import type { Subject, SubjectColor } from "@/types";
 import type { SubjectRow } from "@/types/database";
@@ -71,10 +71,10 @@ function StudyVaultFallback() {
 async function StudyVaultContent() {
   await connection();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
   let subjects: Subject[] = [];
 

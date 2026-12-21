@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { InstituteRecord } from "@/lib/queries/institute";
 import type { SubjectColor } from "@/types";
@@ -30,14 +31,10 @@ function normalizeColor(raw: unknown): SubjectColor {
     : "violet";
 }
 
-export async function getInstituteSettingsData(): Promise<InstituteSettingsData | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) return null;
+export const getInstituteSettingsData = cache(
+  async (): Promise<InstituteSettingsData | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
 
   const admin = createAdminClient();
 
@@ -137,4 +134,4 @@ export async function getInstituteSettingsData(): Promise<InstituteSettingsData 
     activeStudentsCount: studentsCountRes.count ?? 0,
     batchesCount: batchesCountRes.count ?? 0,
   };
-}
+});

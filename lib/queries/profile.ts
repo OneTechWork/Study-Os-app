@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import type { SubjectColor } from "@/types";
 import type {
   ConnectedInstituteSummary,
@@ -28,13 +28,12 @@ function readNumber(raw: unknown, fallback: number): number {
 }
 
 export async function getStudentProfile(): Promise<StudentSettingsData | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (authError || !user) {
+  if (!user) {
     return null;
   }
 

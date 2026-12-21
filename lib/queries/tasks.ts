@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import type { TaskPriority, TaskStatus } from "@/types";
 import type { TaskRow } from "@/types/database";
 import type { StudyTask } from "@/lib/constants/tasks";
@@ -51,13 +51,12 @@ function normalizeRepeatDays(raw: unknown): number[] | null {
 }
 
 export async function getUserTasks(): Promise<StudyTask[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (authError || !user) {
+  if (!user) {
     return [];
   }
 

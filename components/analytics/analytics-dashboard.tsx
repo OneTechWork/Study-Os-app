@@ -156,7 +156,7 @@ export function AnalyticsDashboard({ data }: AnalyticsDashboardProps) {
       {/* Ambient Glowing Light Orbs Behind Glass Cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[12%] top-14 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />

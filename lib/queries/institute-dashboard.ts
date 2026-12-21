@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
 import {
@@ -243,14 +244,10 @@ function normalizeChapterMeta(raw: unknown): CommandTestChapterMeta[] {
     .filter((x): x is CommandTestChapterMeta => x !== null);
 }
 
-export async function getInstituteCommandCenterData(): Promise<InstituteCommandCenterData | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) return null;
+export const getInstituteCommandCenterData = cache(
+  async (): Promise<InstituteCommandCenterData | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
 
   const admin = createAdminClient();
   let { data: instRow } = await admin
@@ -1130,4 +1127,4 @@ export async function getInstituteCommandCenterData(): Promise<InstituteCommandC
     activityEvents: slicedActivity,
     recentActivity: slicedActivity.slice(0, 8),
   };
-}
+});

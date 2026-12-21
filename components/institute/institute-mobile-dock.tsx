@@ -111,13 +111,6 @@ const ACCENT_HEX: Record<SubjectColor, { accent: string; ripple: string }> = {
   cyan: { accent: "#22d3ee", ripple: "rgba(34, 211, 238, 0.45)" },
 };
 
-function replayAnimation(el: HTMLElement | null, className: string) {
-  if (!el) return;
-  el.classList.remove(className);
-  void el.offsetWidth;
-  el.classList.add(className);
-}
-
 export interface InstituteMobileLiquidDockProps {
   user: WorkspaceUser;
   instituteName: string;
@@ -137,6 +130,29 @@ export function InstituteMobileLiquidDock({
   const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
   const iconBoxRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const rippleRefs = React.useRef<(HTMLSpanElement | null)[]>([]);
+  const burstRafRef = React.useRef<number | null>(null);
+  const burstTimeoutRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    const routesToWarm = [
+      ...DOCK_TABS.map((t) => t.href).filter((h): h is string => Boolean(h)),
+      ...MORE_INSTITUTE_MODULES.map((m) => m.href),
+    ];
+    const timer = window.setTimeout(() => {
+      for (const href of routesToWarm) {
+        router.prefetch(href);
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      if (burstRafRef.current !== null) {
+        window.cancelAnimationFrame(burstRafRef.current);
+      }
+      if (burstTimeoutRef.current !== null) {
+        window.clearTimeout(burstTimeoutRef.current);
+      }
+    };
+  }, [router]);
 
   React.useEffect(() => {
     if (!moreSheetOpen) return;
@@ -178,19 +194,48 @@ export function InstituteMobileLiquidDock({
 
   const accentPalette = ACCENT_HEX[user.avatarColor] ?? ACCENT_HEX.violet;
 
-  const triggerLiquidBurst = (index: number) => {
-    replayAnimation(dockRef.current, "squish");
-    replayAnimation(waveRefs.current[index] ?? null, "burst");
-    replayAnimation(bubbleRefs.current[index] ?? null, "burst");
-    replayAnimation(iconBoxRefs.current[index] ?? null, "burst");
-    replayAnimation(rippleRefs.current[index] ?? null, "expand");
+  const clearBurstClasses = React.useCallback(() => {
+    dockRef.current?.classList.remove("squish");
+    waveRefs.current.forEach((el) => el?.classList.remove("burst"));
+    bubbleRefs.current.forEach((el) => el?.classList.remove("burst"));
+    iconBoxRefs.current.forEach((el) => el?.classList.remove("burst"));
+    rippleRefs.current.forEach((el) => el?.classList.remove("expand"));
+    tabRefs.current.forEach((el) => {
+      el?.classList.remove("recoil-left", "recoil-right");
+    });
+  }, []);
 
-    if (index > 0) {
-      replayAnimation(tabRefs.current[index - 1] ?? null, "recoil-left");
+  const triggerLiquidBurst = (index: number) => {
+    if (burstRafRef.current !== null) {
+      window.cancelAnimationFrame(burstRafRef.current);
+      burstRafRef.current = null;
     }
-    if (index < DOCK_TABS.length - 1) {
-      replayAnimation(tabRefs.current[index + 1] ?? null, "recoil-right");
+    if (burstTimeoutRef.current !== null) {
+      window.clearTimeout(burstTimeoutRef.current);
+      burstTimeoutRef.current = null;
     }
+
+    clearBurstClasses();
+
+    burstRafRef.current = window.requestAnimationFrame(() => {
+      burstRafRef.current = null;
+      dockRef.current?.classList.add("squish");
+      waveRefs.current[index]?.classList.add("burst");
+      bubbleRefs.current[index]?.classList.add("burst");
+      iconBoxRefs.current[index]?.classList.add("burst");
+      rippleRefs.current[index]?.classList.add("expand");
+      if (index > 0) {
+        tabRefs.current[index - 1]?.classList.add("recoil-left");
+      }
+      if (index < DOCK_TABS.length - 1) {
+        tabRefs.current[index + 1]?.classList.add("recoil-right");
+      }
+    });
+
+    burstTimeoutRef.current = window.setTimeout(() => {
+      burstTimeoutRef.current = null;
+      clearBurstClasses();
+    }, 1050);
   };
 
   const handleTabPress = (tab: DockTabItem, index: number) => {
@@ -209,21 +254,6 @@ export function InstituteMobileLiquidDock({
 
   return (
     <>
-      <style>{`
-        @keyframes studyosDrawerRise {
-          from {
-            opacity: 0;
-            transform: translateY(18px) scale(0.97);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-          }
-        }
-        .studyos-drawer-rise {
-          animation: studyosDrawerRise 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-      `}</style>
 
       {/* More Institute Modules Frosted Glass Drawer (Mobile Only) */}
       {moreSheetOpen && (
@@ -411,6 +441,11 @@ export function InstituteMobileLiquidDock({
                   type="button"
                   aria-label={tab.label}
                   aria-current={isActive ? "page" : undefined}
+                  onPointerDown={() => {
+                    if (tab.href && pathname !== tab.href) {
+                      router.prefetch(tab.href);
+                    }
+                  }}
                   onClick={() => handleTabPress(tab, i)}
                   className={cn("liquid-tab", isActive && "active")}
                 >

@@ -138,6 +138,7 @@ export function InstituteStudentsManager({
   const [batchFilter, setBatchFilter] = React.useState<string>("all");
   const [attentionOnly, setAttentionOnly] = React.useState(false);
   const [searchFilter, setSearchFilter] = React.useState("");
+  const deferredSearchFilter = React.useDeferredValue(searchFilter);
 
   // Dedicated Connect Student Modal state
   const [connectModalOpen, setConnectModalOpen] = React.useState(false);
@@ -242,7 +243,7 @@ export function InstituteStudentsManager({
   }, [students, todayIstKey, timeZone]);
 
   const filteredStudents = React.useMemo(() => {
-    const q = searchFilter.trim().toLowerCase();
+    const q = deferredSearchFilter.trim().toLowerCase();
     return students.filter((st) => {
       if (
         batchFilter !== "all" &&
@@ -264,7 +265,7 @@ export function InstituteStudentsManager({
       }
       return true;
     });
-  }, [students, batchFilter, attentionOnly, searchFilter]);
+  }, [students, batchFilter, attentionOnly, deferredSearchFilter]);
 
   const handleCopyInviteLink = async (source: "header" | "modal") => {
     try {

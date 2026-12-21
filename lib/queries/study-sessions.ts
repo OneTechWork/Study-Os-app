@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import { getServerRequestTimeZone } from "@/lib/timezone-server";
 import {
   getDateKeyInTimeZone,
@@ -21,13 +21,12 @@ interface StudySessionDbRow {
 export async function getUserStudySessions(
   limit = 40,
 ): Promise<StudySessionItem[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (authError || !user) {
+  if (!user) {
     return [];
   }
 
@@ -60,17 +59,13 @@ export async function getFocusPageData(limit = 40): Promise<{
     totalSessionsCount: 0,
   };
 
-  const [supabase, timeZone] = await Promise.all([
+  const [supabase, user, timeZone] = await Promise.all([
     createClient(),
+    getCachedServerUser(),
     getServerRequestTimeZone(),
   ]);
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
+  if (!user) {
     return { sessions: [], stats: emptyStats };
   }
 

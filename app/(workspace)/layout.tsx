@@ -3,7 +3,7 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { after, connection } from "next/server";
 import type { SubjectColor } from "@/types";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import {
   createAdminClient,
   hasAdminClientConfig,
@@ -131,6 +131,26 @@ function WorkspaceFallback() {
   );
 }
 
+const REMINDER_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
+const recentReminderSyncMap = new Map<string, number>();
+
+function shouldRunLayoutReminderSync(key: string): boolean {
+  const now = Date.now();
+  const lastRun = recentReminderSyncMap.get(key) ?? 0;
+  if (now - lastRun < REMINDER_SYNC_COOLDOWN_MS) {
+    return false;
+  }
+  recentReminderSyncMap.set(key, now);
+  if (recentReminderSyncMap.size > 500) {
+    for (const [entryKey, ts] of recentReminderSyncMap) {
+      if (now - ts >= REMINDER_SYNC_COOLDOWN_MS) {
+        recentReminderSyncMap.delete(entryKey);
+      }
+    }
+  }
+  return true;
+}
+
 async function AuthenticatedWorkspace({
   children,
 }: {
@@ -138,82 +158,99 @@ async function AuthenticatedWorkspace({
 }) {
   await connection();
 
-  const [supabase, timeZone] = await Promise.all([
+  const [supabase, user, timeZone] = await Promise.all([
     createClient(),
+    getCachedServerUser(),
     getServerRequestTimeZone(),
   ]);
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user) {
+  if (!user) {
     redirect("/login");
   }
 
-  const roleInfo = await resolveAndSyncUserRole(user, supabase);
-  if (roleInfo.isInstituteOwner) {
+  if (
+    user.app_metadata?.role === "institute" ||
+    user.user_metadata?.role === "institute"
+  ) {
     redirect("/institute/dashboard");
   }
 
-  const canDeferWithAdmin = hasAdminClientConfig();
-  if (canDeferWithAdmin) {
-    const userId = user.id;
-    after(async () => {
-      try {
-        const admin = createAdminClient();
-        await syncSmartRemindersForUser(userId, {
-          client: admin,
-          timeZone,
-        });
-      } catch {
-        // Non-blocking background sync
-      }
-    });
-  } else {
-    // Fallback for local environments without SUPABASE_SERVICE_ROLE_KEY
-    await syncSmartRemindersForUser(user.id, {
-      client: supabase,
-      timeZone,
-    }).catch(() => null);
+  const [
+    profileRes,
+    instRes,
+    subjectsRes,
+    tasksRes,
+    examsRes,
+    notificationsRes,
+    pushSubsRes,
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name, class_name, avatar_color, role")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("institutes")
+      .select("id")
+      .eq("owner_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("subjects")
+      .select("id, name, code")
+      .eq("user_id", user.id)
+      .order("name", { ascending: true }),
+    supabase
+      .from("tasks")
+      .select("id, title, status, priority, due_date, repeat_days, last_completed_date")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(40),
+    supabase
+      .from("exams")
+      .select("id, title, exam_date")
+      .eq("user_id", user.id)
+      .order("exam_date", { ascending: true })
+      .limit(30),
+    supabase
+      .from("user_notifications")
+      .select("id, title, body, category, url, is_read, created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(15),
+    supabase
+      .from("push_subscriptions")
+      .select("endpoint")
+      .eq("user_id", user.id),
+  ]);
+
+  if (profileRes.data?.role === "institute" || Boolean(instRes.data)) {
+    await resolveAndSyncUserRole(user, supabase).catch(() => null);
+    redirect("/institute/dashboard");
   }
 
-  const [profileRes, subjectsRes, tasksRes, examsRes, notificationsRes, pushSubsRes] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("full_name, class_name, avatar_color")
-        .eq("id", user.id)
-        .maybeSingle(),
-      supabase
-        .from("subjects")
-        .select("id, name, code")
-        .eq("user_id", user.id)
-        .order("name", { ascending: true }),
-      supabase
-        .from("tasks")
-        .select("id, title, status, priority, due_date, repeat_days, last_completed_date")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(40),
-      supabase
-        .from("exams")
-        .select("id, title, exam_date")
-        .eq("user_id", user.id)
-        .order("exam_date", { ascending: true })
-        .limit(30),
-      supabase
-        .from("user_notifications")
-        .select("id, title, body, category, url, is_read, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(15),
-      supabase
-        .from("push_subscriptions")
-        .select("endpoint")
-        .eq("user_id", user.id),
-    ]);
+  if (shouldRunLayoutReminderSync(`${user.id}:${timeZone}`)) {
+    const canDeferWithAdmin = hasAdminClientConfig();
+    if (canDeferWithAdmin) {
+      const userId = user.id;
+      after(async () => {
+        try {
+          const admin = createAdminClient();
+          await syncSmartRemindersForUser(userId, {
+            client: admin,
+            timeZone,
+          });
+        } catch {
+          // Non-blocking background sync
+        }
+      });
+    } else {
+      // Fallback for local environments without SUPABASE_SERVICE_ROLE_KEY
+      await syncSmartRemindersForUser(user.id, {
+        client: supabase,
+        timeZone,
+      }).catch(() => null);
+    }
+  }
 
   const fallbackName =
     typeof user.user_metadata?.full_name === "string" &&

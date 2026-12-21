@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import { getServerRequestTimeZone } from "@/lib/timezone-server";
 import {
   addDaysToDateKey,
@@ -238,14 +238,11 @@ async function fetchAllUserStudySessions(
 }
 
 export async function getWorkspaceAnalyticsData(): Promise<WorkspaceAnalyticsData> {
-  const [supabase, timeZone] = await Promise.all([
+  const [supabase, user, timeZone] = await Promise.all([
     createClient(),
+    getCachedServerUser(),
     getServerRequestTimeZone(),
   ]);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   const now = new Date();
   const todayKey = getDateKeyInTimeZone(now, timeZone);

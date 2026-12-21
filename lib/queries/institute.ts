@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getZonedDateParts } from "@/lib/date-utils";
 import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
@@ -81,14 +82,214 @@ function normalizeColor(raw: unknown): SubjectColor {
     : "violet";
 }
 
-export async function getInstituteOverviewData(): Promise<InstituteOverviewData | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+export interface InstituteShellData {
+  institute: InstituteRecord;
+  teacherName: string;
+  teacherEmail: string;
+  teacherAvatarColor: SubjectColor;
+  effectiveTimeZone: string;
+  searchBatches: Array<{
+    id: string;
+    name: string;
+    subjectName: string;
+    enrolledCount: number;
+  }>;
+  searchStudents: Array<{
+    studentId: string;
+    fullName: string;
+    rollNo: string | null;
+    className: string | null;
+  }>;
+  searchBroadcasts: Array<{
+    id: string;
+    type: string;
+    title: string;
+    subjectName: string | null;
+  }>;
+}
 
-  if (authError || !user) return null;
+export const getInstituteShellData = cache(
+  async (): Promise<InstituteShellData | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
+
+    const admin = createAdminClient();
+
+    let { data: instRow } = await admin
+      .from("institutes")
+      .select("id, owner_id, name, join_code, coaching_type, city, subjects")
+      .eq("owner_id", user.id)
+      .maybeSingle();
+
+    if (!instRow) {
+      const { data: codeData } = await admin.rpc("generate_studyos_code", {
+        p_prefix: "INST",
+        p_len: 6,
+      });
+      const fallbackName =
+        typeof user.user_metadata?.institute_name === "string" &&
+        user.user_metadata.institute_name.trim()
+          ? user.user_metadata.institute_name.trim()
+          : "My Coaching Institute";
+
+      const { data: createdInst } = await admin
+        .from("institutes")
+        .insert({
+          owner_id: user.id,
+          name: fallbackName,
+          join_code:
+            typeof codeData === "string"
+              ? codeData
+              : `INST-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+          city:
+            typeof user.user_metadata?.city === "string"
+              ? user.user_metadata.city
+              : null,
+        })
+        .select("id, owner_id, name, join_code, coaching_type, city, subjects")
+        .single();
+
+      instRow = createdInst;
+    }
+
+    if (!instRow) return null;
+
+    const institute: InstituteRecord = {
+      id: instRow.id,
+      ownerId: instRow.owner_id,
+      name: instRow.name,
+      joinCode: instRow.join_code,
+      coachingType: instRow.coaching_type ?? "Coaching Institute",
+      city: instRow.city ?? null,
+      subjects: Array.isArray(instRow.subjects) ? instRow.subjects : [],
+    };
+
+    const [batchRows, studentLinks, broadcastRes, { data: teacherProfile }] =
+      await Promise.all([
+        fetchAllPaged<{ id: string; name: string; subject_name: string }>(
+          (from, to) =>
+            admin
+              .from("institute_batches")
+              .select("id, name, subject_name")
+              .eq("institute_id", institute.id)
+              .order("created_at", { ascending: false })
+              .range(from, to),
+        ),
+        fetchAllPaged<{ student_id: string; roll_no: string | null }>(
+          (from, to) =>
+            admin
+              .from("institute_students")
+              .select("student_id, roll_no")
+              .eq("institute_id", institute.id)
+              .eq("status", "active")
+              .order("joined_at", { ascending: false })
+              .range(from, to),
+        ),
+        admin
+          .from("institute_broadcasts")
+          .select("id, type, title, subject_name")
+          .eq("institute_id", institute.id)
+          .in("type", ["homework", "routine", "test"])
+          .order("created_at", { ascending: false })
+          .limit(20),
+        admin
+          .from("profiles")
+          .select("full_name, avatar_color, timezone")
+          .eq("id", user.id)
+          .maybeSingle(),
+      ]);
+
+    const effectiveTz = await getInstituteRequestTimeZone(
+      teacherProfile?.timezone,
+    );
+
+    const batchIds = batchRows.map((b) => String(b.id));
+    const studentIds = studentLinks.map((s) => String(s.student_id));
+    const activeStudentSet = new Set(studentIds);
+
+    const [enrollmentRows, profileRows] = await Promise.all([
+      fetchByIdChunks<{ batch_id: string; student_id: string }>(
+        batchIds,
+        (chunk, from, to) =>
+          admin
+            .from("batch_enrollments")
+            .select("batch_id, student_id")
+            .in("batch_id", chunk)
+            .range(from, to),
+      ),
+      fetchByIdChunks<{
+        id: string;
+        full_name: string | null;
+        class_name: string | null;
+      }>(studentIds, (chunk, from, to) =>
+        admin
+          .from("profiles")
+          .select("id, full_name, class_name")
+          .in("id", chunk)
+          .range(from, to),
+      ),
+    ]);
+
+    const enrolledCounts = new Map<string, number>();
+    const countedPairs = new Set<string>();
+    for (const en of enrollmentRows) {
+      const sid = String(en.student_id);
+      if (!activeStudentSet.has(sid)) continue;
+      const bid = String(en.batch_id);
+      const pairKey = `${bid}:${sid}`;
+      if (countedPairs.has(pairKey)) continue;
+      countedPairs.add(pairKey);
+      enrolledCounts.set(bid, (enrolledCounts.get(bid) ?? 0) + 1);
+    }
+
+    const profileMap = new Map(profileRows.map((p) => [p.id, p]));
+
+    const resolvedTeacherName =
+      teacherProfile?.full_name?.trim() ||
+      (typeof user.user_metadata?.full_name === "string" &&
+      user.user_metadata.full_name.trim()
+        ? user.user_metadata.full_name.trim()
+        : (user.email?.split("@")[0] ?? "Teacher"));
+
+    const resolvedTeacherAvatarColor = teacherProfile?.avatar_color
+      ? normalizeColor(teacherProfile.avatar_color)
+      : normalizeColor(user.user_metadata?.avatar_color);
+
+    return {
+      institute,
+      teacherName: resolvedTeacherName,
+      teacherEmail: user.email ?? "",
+      teacherAvatarColor: resolvedTeacherAvatarColor,
+      effectiveTimeZone: effectiveTz,
+      searchBatches: batchRows.map((b) => ({
+        id: String(b.id),
+        name: b.name,
+        subjectName: b.subject_name,
+        enrolledCount: enrolledCounts.get(String(b.id)) ?? 0,
+      })),
+      searchStudents: studentLinks.map((link) => {
+        const prof = profileMap.get(String(link.student_id));
+        return {
+          studentId: String(link.student_id),
+          fullName: prof?.full_name?.trim() || "Student",
+          rollNo: link.roll_no ?? null,
+          className: prof?.class_name ?? null,
+        };
+      }),
+      searchBroadcasts: (broadcastRes.data ?? []).map((br) => ({
+        id: String(br.id),
+        type: String(br.type),
+        title: String(br.title),
+        subjectName: br.subject_name ? String(br.subject_name) : null,
+      })),
+    };
+  },
+);
+
+export const getInstituteOverviewData = cache(
+  async (): Promise<InstituteOverviewData | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
 
   const admin = createAdminClient();
 
@@ -427,4 +628,4 @@ export async function getInstituteOverviewData(): Promise<InstituteOverviewData 
       avgWeeklyFocusHours,
     },
   };
-}
+});

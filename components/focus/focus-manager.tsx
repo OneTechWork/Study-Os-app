@@ -530,7 +530,9 @@ export function FocusManager({
 
       const diffMs = endTimestampRef.current - Date.now();
       const nextRemaining = Math.max(0, Math.ceil(diffMs / 1000));
-      setRemainingSeconds(nextRemaining);
+      setRemainingSeconds((prev) =>
+        prev === nextRemaining ? prev : nextRemaining,
+      );
 
       if (nextRemaining === 0 && !completionTriggeredRef.current) {
         completionTriggeredRef.current = true;
@@ -998,7 +1000,7 @@ export function FocusManager({
       {/* Ambient Glowing Light Orbs Behind Glass Cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[12%] top-14 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />
@@ -1441,100 +1443,14 @@ export function FocusManager({
           </div>
         </section>
 
-        {/* Right: Logged Sessions History */}
-        <section className="glass-card flex flex-col rounded-2xl p-5 lg:col-span-5">
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
-            <div>
-              <h2 className="text-sm font-bold tracking-tight text-white">
-                Recent Study Sessions
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Persisted to your subject weekly targets
-              </p>
-            </div>
-            <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-violet-200">
-              {totalSessionsCount}
-            </span>
-          </div>
-
-          {sessions.length === 0 ? (
-            <div className="my-auto py-12 text-center">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-violet-300/40 bg-violet-500/20 text-violet-200">
-                <Timer className="h-5 w-5" />
-              </div>
-              <h3 className="mt-3.5 text-sm font-bold text-white">
-                No focus sessions logged yet
-              </h3>
-              <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-400">
-                Complete a Pomodoro timer or log an offline study session to
-                track your study consistency.
-              </p>
-            </div>
-          ) : (
-            <ul className="mt-3.5 max-h-[470px] space-y-2.5 overflow-y-auto pr-1">
-              {sessions.map((session) => {
-                const subject = session.subjectId
-                  ? subjectById.get(session.subjectId)
-                  : undefined;
-                const dotGlow = subject
-                  ? (DOT_GLOW_CLASSES[subject.color] ?? DOT_GLOW_CLASSES.violet)
-                  : "bg-slate-400";
-                const startedDate = new Date(session.startedAt);
-                const formattedDate = startedDate.toLocaleDateString("en-US", {
-                  timeZone: safeTimeZone,
-                  month: "short",
-                  day: "numeric",
-                });
-                const formattedTime = startedDate.toLocaleTimeString("en-US", {
-                  timeZone: safeTimeZone,
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-
-                return (
-                  <li
-                    key={session.id}
-                    className="glass-subcard flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 transition-all hover:border-violet-400/35"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            "h-2.5 w-2.5 shrink-0 rounded-full",
-                            dotGlow,
-                          )}
-                        />
-                        <p className="truncate text-xs font-semibold text-white">
-                          {subject?.name ?? "General Study"}
-                        </p>
-                      </div>
-
-                      <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-400">
-                        <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
-                          <Clock className="h-3 w-3" />
-                          {formatDurationMinutes(session.durationMinutes)}
-                        </span>
-                        <span>•</span>
-                        <span>
-                          {formattedDate} at {formattedTime}
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setDeletingSession(session)}
-                      aria-label="Delete study session"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        {/* Right: Logged Sessions History (memoized so timer ticks do not re-render list cards) */}
+        <RecentStudySessionsSection
+          sessions={sessions}
+          totalSessionsCount={totalSessionsCount}
+          subjectById={subjectById}
+          safeTimeZone={safeTimeZone}
+          onRequestDelete={setDeletingSession}
+        />
       </div>
 
       {/* FULL-VIEWPORT STRICT LOCKDOWN OVERLAY */}
@@ -1975,3 +1891,115 @@ export function FocusManager({
     </div>
   );
 }
+
+interface RecentStudySessionsSectionProps {
+  sessions: StudySessionItem[];
+  totalSessionsCount: number;
+  subjectById: Map<string, Subject>;
+  safeTimeZone: string;
+  onRequestDelete: (session: StudySessionItem) => void;
+}
+
+const RecentStudySessionsSection = React.memo(function RecentStudySessionsSection({
+  sessions,
+  totalSessionsCount,
+  subjectById,
+  safeTimeZone,
+  onRequestDelete,
+}: RecentStudySessionsSectionProps) {
+  return (
+    <section className="glass-card flex flex-col rounded-2xl p-5 lg:col-span-5">
+      <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
+        <div>
+          <h2 className="text-sm font-bold tracking-tight text-white">
+            Recent Study Sessions
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Persisted to your subject weekly targets
+          </p>
+        </div>
+        <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-violet-200">
+          {totalSessionsCount}
+        </span>
+      </div>
+
+      {sessions.length === 0 ? (
+        <div className="my-auto py-12 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-violet-300/40 bg-violet-500/20 text-violet-200">
+            <Timer className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3.5 text-sm font-bold text-white">
+            No focus sessions logged yet
+          </h3>
+          <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-400">
+            Complete a Pomodoro timer or log an offline study session to track
+            your study consistency.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-3.5 max-h-[470px] space-y-2.5 overflow-y-auto pr-1">
+          {sessions.map((session) => {
+            const subject = session.subjectId
+              ? subjectById.get(session.subjectId)
+              : undefined;
+            const dotGlow = subject
+              ? (DOT_GLOW_CLASSES[subject.color] ?? DOT_GLOW_CLASSES.violet)
+              : "bg-slate-400";
+            const startedDate = new Date(session.startedAt);
+            const formattedDate = startedDate.toLocaleDateString("en-US", {
+              timeZone: safeTimeZone,
+              month: "short",
+              day: "numeric",
+            });
+            const formattedTime = startedDate.toLocaleTimeString("en-US", {
+              timeZone: safeTimeZone,
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+
+            return (
+              <li
+                key={session.id}
+                className="glass-subcard glass-list-item flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 transition-all hover:border-violet-400/35"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "h-2.5 w-2.5 shrink-0 rounded-full",
+                        dotGlow,
+                      )}
+                    />
+                    <p className="truncate text-xs font-semibold text-white">
+                      {subject?.name ?? "General Study"}
+                    </p>
+                  </div>
+
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
+                      <Clock className="h-3 w-3" />
+                      {formatDurationMinutes(session.durationMinutes)}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {formattedDate} at {formattedTime}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onRequestDelete(session)}
+                  aria-label="Delete study session"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+});

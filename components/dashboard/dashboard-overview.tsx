@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Flame,
   Clock,
@@ -26,8 +27,17 @@ import {
   type WavePoint,
   type DonutSegment,
 } from "./glass-charts";
-import { ShareStudyCardModal } from "./share-study-card-modal";
-import { SmartPlanModal } from "./smart-plan-modal";
+
+const ShareStudyCardModal = dynamic(
+  () =>
+    import("./share-study-card-modal").then((mod) => mod.ShareStudyCardModal),
+  { ssr: false },
+);
+
+const SmartPlanModal = dynamic(
+  () => import("./smart-plan-modal").then((mod) => mod.SmartPlanModal),
+  { ssr: false },
+);
 
 export interface DashboardOverviewProps {
   data: WorkspaceAnalyticsData;
@@ -201,7 +211,7 @@ export function DashboardOverview({ data }: DashboardOverviewProps) {
       {/* Ambient Glowing Light Orbs Directly Behind Glass Cards for True Refraction */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[6%] top-6 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[10%] top-12 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />
@@ -770,19 +780,23 @@ export function DashboardOverview({ data }: DashboardOverviewProps) {
         </section>
       </div>
 
-      {/* Shareable Study Proof Card Modal */}
-      <ShareStudyCardModal
-        open={shareModalOpen}
-        onClose={() => setShareModalOpen(false)}
-        data={data}
-      />
+      {/* Shareable Study Proof Card Modal (lazy-loaded on open) */}
+      {shareModalOpen && (
+        <ShareStudyCardModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          data={data}
+        />
+      )}
 
-      {/* Smart Daily Study Plan Generator Modal */}
-      <SmartPlanModal
-        open={smartPlanOpen}
-        onClose={() => setSmartPlanOpen(false)}
-        data={data}
-      />
+      {/* Smart Daily Study Plan Generator Modal (lazy-loaded on open) */}
+      {smartPlanOpen && (
+        <SmartPlanModal
+          open={smartPlanOpen}
+          onClose={() => setSmartPlanOpen(false)}
+          data={data}
+        />
+      )}
     </div>
   );
 }

@@ -268,13 +268,42 @@ export function TasksManager({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [modalError, setModalError] = React.useState<string | null>(null);
 
-  const [togglingTaskId, setTogglingTaskId] = React.useState<string | null>(
-    null,
-  );
+  const [optimisticOverrides, setOptimisticOverrides] = React.useState<
+    Record<string, { status: TaskStatus; lastCompletedDate: string | null }>
+  >({});
+  const inFlightToggleIdsRef = React.useRef<Set<string>>(new Set());
   const [deletingTask, setDeletingTask] = React.useState<StudyTask | null>(
     null,
   );
   const [isDeleting, setIsDeleting] = React.useState(false);
+
+  React.useEffect(() => {
+    setOptimisticOverrides((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const next: typeof prev = {};
+      for (const id of keys) {
+        if (inFlightToggleIdsRef.current.has(id)) {
+          next[id] = prev[id];
+        }
+      }
+      return Object.keys(next).length === keys.length ? prev : next;
+    });
+  }, [tasks]);
+
+  const effectiveTasks = React.useMemo(() => {
+    if (Object.keys(optimisticOverrides).length === 0) return tasks;
+    return tasks.map((task) => {
+      const override = optimisticOverrides[task.id];
+      return override
+        ? {
+            ...task,
+            status: override.status,
+            lastCompletedDate: override.lastCompletedDate,
+          }
+        : task;
+    });
+  }, [tasks, optimisticOverrides]);
 
   const subjectById = React.useMemo(() => {
     const map = new Map<string, Subject>();
@@ -284,32 +313,59 @@ export function TasksManager({
     return map;
   }, [subjects]);
 
-  const pendingTodayCount = tasks.filter(
-    (t) =>
-      !isTaskCompletedForToday(t, todayStr) &&
-      isTaskScheduledToday(t, todayMondayIdx),
-  ).length;
+  const {
+    pendingTodayCount,
+    permanentCount,
+    doneRecurringTodayCount,
+    oneTimeCompletedCount,
+    completedCount,
+    dueOrRoutineTodayCount,
+  } = React.useMemo(() => {
+    let pendingToday = 0;
+    let permanent = 0;
+    let doneRecurringToday = 0;
+    let oneTimeCompleted = 0;
+    let dueOrRoutineToday = 0;
 
-  const permanentCount = tasks.filter((t) => isRecurringTask(t)).length;
+    for (const t of effectiveTasks) {
+      const recurring = isRecurringTask(t);
+      const doneToday = isTaskCompletedForToday(t, todayStr);
+      const scheduledToday = isTaskScheduledToday(t, todayMondayIdx);
 
-  const doneRecurringTodayCount = tasks.filter(
-    (t) => isRecurringTask(t) && t.lastCompletedDate === todayStr,
-  ).length;
+      if (recurring) {
+        permanent += 1;
+        if (t.lastCompletedDate === todayStr) {
+          doneRecurringToday += 1;
+        }
+      } else if (t.status === "completed") {
+        oneTimeCompleted += 1;
+      }
 
-  const oneTimeCompletedCount = tasks.filter(
-    (t) => !isRecurringTask(t) && t.status === "completed",
-  ).length;
+      if (!doneToday && scheduledToday) {
+        pendingToday += 1;
+      }
 
-  const completedCount = doneRecurringTodayCount + oneTimeCompletedCount;
+      if (!doneToday) {
+        if (recurring) {
+          if (scheduledToday) dueOrRoutineToday += 1;
+        } else if (t.dueDate !== null && t.dueDate <= todayStr) {
+          dueOrRoutineToday += 1;
+        }
+      }
+    }
 
-  const dueOrRoutineTodayCount = tasks.filter((t) => {
-    if (isTaskCompletedForToday(t, todayStr)) return false;
-    if (isRecurringTask(t)) return isTaskScheduledToday(t, todayMondayIdx);
-    return t.dueDate !== null && t.dueDate <= todayStr;
-  }).length;
+    return {
+      pendingTodayCount: pendingToday,
+      permanentCount: permanent,
+      doneRecurringTodayCount: doneRecurringToday,
+      oneTimeCompletedCount: oneTimeCompleted,
+      completedCount: doneRecurringToday + oneTimeCompleted,
+      dueOrRoutineTodayCount: dueOrRoutineToday,
+    };
+  }, [effectiveTasks, todayStr, todayMondayIdx]);
 
   const filteredTasks = React.useMemo(() => {
-    return tasks.filter((task) => {
+    return effectiveTasks.filter((task) => {
       const doneToday = isTaskCompletedForToday(task, todayStr);
       const recurring = isRecurringTask(task);
       const scheduledToday = isTaskScheduledToday(task, todayMondayIdx);
@@ -340,7 +396,7 @@ export function TasksManager({
       return true;
     });
   }, [
-    tasks,
+    effectiveTasks,
     statusFilter,
     priorityFilter,
     subjectFilter,
@@ -397,11 +453,23 @@ export function TasksManager({
   };
 
   const handleToggleStatus = async (task: StudyTask) => {
-    if (togglingTaskId) return;
+    if (inFlightToggleIdsRef.current.has(task.id)) return;
 
     const currentlyDone = isTaskCompletedForToday(task, todayStr);
     const nextStatus: TaskStatus = currentlyDone ? "pending" : "completed";
-    setTogglingTaskId(task.id);
+    const recurring = isRecurringTask(task);
+    const optimisticPatch = recurring
+      ? {
+          status: "pending" as TaskStatus,
+          lastCompletedDate: nextStatus === "completed" ? todayStr : null,
+        }
+      : {
+          status: nextStatus,
+          lastCompletedDate: null,
+        };
+
+    inFlightToggleIdsRef.current.add(task.id);
+    setOptimisticOverrides((prev) => ({ ...prev, [task.id]: optimisticPatch }));
 
     try {
       const result = await toggleTaskStatusAction(
@@ -410,14 +478,24 @@ export function TasksManager({
         todayStr,
       );
       if (!result.success) {
+        setOptimisticOverrides((prev) => {
+          const next = { ...prev };
+          delete next[task.id];
+          return next;
+        });
         showToast(result.error ?? "Unable to update task status.", "error");
       } else {
         router.refresh();
       }
     } catch {
+      setOptimisticOverrides((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
       showToast("Network error while updating status.", "error");
     } finally {
-      setTogglingTaskId(null);
+      inFlightToggleIdsRef.current.delete(task.id);
     }
   };
 
@@ -447,7 +525,7 @@ export function TasksManager({
       {/* Ambient Glowing Light Orbs Behind Glass Cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[12%] top-14 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />
@@ -720,13 +798,12 @@ export function TasksManager({
             const dueMeta = !recurring
               ? getDueDateMeta(task.dueDate, isCompleted, todayStr)
               : null;
-            const isToggling = togglingTaskId === task.id;
 
             return (
               <div
                 key={task.id}
                 className={cn(
-                  "glass-subcard group flex items-start justify-between gap-3 rounded-xl px-4 py-3.5 transition-all hover:border-violet-400/35",
+                  "glass-subcard glass-list-item group flex items-start justify-between gap-3 rounded-xl px-4 py-3.5 transition-all hover:border-violet-400/35",
                   isCompleted && "opacity-65",
                   recurring && !scheduledToday && !isCompleted && "opacity-75",
                 )}
@@ -740,18 +817,15 @@ export function TasksManager({
                     aria-label={`Mark "${task.title}" as ${
                       isCompleted ? "pending" : "completed"
                     }`}
-                    disabled={isToggling}
                     onClick={() => handleToggleStatus(task)}
                     className={cn(
-                      "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all cursor-pointer disabled:opacity-50",
+                      "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all cursor-pointer",
                       isCompleted
                         ? "border-emerald-300/60 bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 shadow-[0_0_14px_rgba(52,211,153,0.55)]"
                         : "border-white/20 bg-white/[0.04] hover:border-violet-400 hover:bg-violet-500/15 hover:shadow-[0_0_12px_rgba(139,92,246,0.35)]",
                     )}
                   >
-                    {isToggling ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-violet-300" />
-                    ) : isCompleted ? (
+                    {isCompleted ? (
                       <Check className="h-3.5 w-3.5 stroke-[2.75]" />
                     ) : null}
                   </button>

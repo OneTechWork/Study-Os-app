@@ -3,14 +3,14 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { after, connection } from "next/server";
 import type { SubjectColor } from "@/types";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getCachedServerUser } from "@/lib/supabase/server";
 import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 import {
   createAdminClient,
   hasAdminClientConfig,
 } from "@/lib/supabase/admin";
 import { syncSmartRemindersForUser } from "@/lib/push/sync-reminders";
-import { getInstituteOverviewData } from "@/lib/queries/institute";
+import { getInstituteShellData } from "@/lib/queries/institute";
 import { InstituteShell } from "@/components/institute/institute-shell";
 import type {
   GlobalSearchItem,
@@ -59,6 +59,26 @@ function InstituteFallback() {
   );
 }
 
+const INSTITUTE_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
+const recentInstituteSyncMap = new Map<string, number>();
+
+function shouldRunInstituteReminderSync(key: string): boolean {
+  const now = Date.now();
+  const lastRun = recentInstituteSyncMap.get(key) ?? 0;
+  if (now - lastRun < INSTITUTE_SYNC_COOLDOWN_MS) {
+    return false;
+  }
+  recentInstituteSyncMap.set(key, now);
+  if (recentInstituteSyncMap.size > 300) {
+    for (const [entryKey, ts] of recentInstituteSyncMap) {
+      if (now - ts >= INSTITUTE_SYNC_COOLDOWN_MS) {
+        recentInstituteSyncMap.delete(entryKey);
+      }
+    }
+  }
+  return true;
+}
+
 async function AuthenticatedInstitute({
   children,
 }: {
@@ -66,23 +86,28 @@ async function AuthenticatedInstitute({
 }) {
   await connection();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([
+    createClient(),
+    getCachedServerUser(),
+  ]);
 
-  if (error || !user) {
+  if (!user) {
     redirect("/login");
   }
 
-  const { isInstituteOwner } = await resolveAndSyncUserRole(user, supabase);
-  if (!isInstituteOwner) {
-    redirect("/dashboard");
+  const isVerifiedInstituteMeta =
+    user.app_metadata?.role === "institute" &&
+    user.user_metadata?.role === "institute";
+
+  if (!isVerifiedInstituteMeta) {
+    const { isInstituteOwner } = await resolveAndSyncUserRole(user, supabase);
+    if (!isInstituteOwner) {
+      redirect("/dashboard");
+    }
   }
 
-  const [overview, notificationsRes, pushSubsRes] = await Promise.all([
-    getInstituteOverviewData(),
+  const [shellData, notificationsRes, pushSubsRes] = await Promise.all([
+    getInstituteShellData(),
     supabase
       .from("user_notifications")
       .select("id, title, body, category, url, is_read, created_at")
@@ -95,70 +120,60 @@ async function AuthenticatedInstitute({
       .eq("user_id", user.id),
   ]);
 
-  if (!overview) {
+  if (!shellData) {
     redirect("/login");
   }
 
-  const timeZone = overview.effectiveTimeZone;
-  if (hasAdminClientConfig()) {
-    const userId = user.id;
-    after(async () => {
-      try {
-        const admin = createAdminClient();
-        await syncSmartRemindersForUser(userId, {
-          client: admin,
-          timeZone,
-        });
-      } catch {
-        // Non-blocking background sync
-      }
-    });
-  } else {
-    await syncSmartRemindersForUser(user.id, {
-      client: supabase,
-      timeZone,
-    }).catch(() => null);
+  const timeZone = shellData.effectiveTimeZone;
+  if (shouldRunInstituteReminderSync(`${user.id}:${timeZone}`)) {
+    if (hasAdminClientConfig()) {
+      const userId = user.id;
+      after(async () => {
+        try {
+          const admin = createAdminClient();
+          await syncSmartRemindersForUser(userId, {
+            client: admin,
+            timeZone,
+          });
+        } catch {
+          // Non-blocking background sync
+        }
+      });
+    } else {
+      await syncSmartRemindersForUser(user.id, {
+        client: supabase,
+        timeZone,
+      }).catch(() => null);
+    }
   }
 
   const workspaceUser: WorkspaceUser = {
     id: user.id,
-    fullName: overview.teacherName,
-    email: overview.teacherEmail,
-    className: overview.institute.name,
-    avatarColor: overview.teacherAvatarColor ?? ("violet" as SubjectColor),
+    fullName: shellData.teacherName,
+    email: shellData.teacherEmail,
+    className: shellData.institute.name,
+    avatarColor: shellData.teacherAvatarColor ?? ("violet" as SubjectColor),
   };
 
-  const broadcastsSearchRows = hasAdminClientConfig()
-    ? (
-        await createAdminClient()
-          .from("institute_broadcasts")
-          .select("id, type, title, subject_name")
-          .eq("institute_id", overview.institute.id)
-          .in("type", ["homework", "routine", "test"])
-          .order("created_at", { ascending: false })
-          .limit(20)
-      ).data ?? []
-    : [];
-
   const searchItems: GlobalSearchItem[] = [
-    ...overview.students.map((st) => ({
+    ...shellData.searchStudents.map((st) => ({
       id: st.studentId,
       title: st.fullName,
-      subtitle: `${st.rollNo ? `#${st.rollNo} • ` : ""}${st.className || "Student"} • ${(st.focusMinutes7d / 60).toFixed(1)}h focus (7d)`,
+      subtitle: `${st.rollNo ? `#${st.rollNo} • ` : ""}${st.className || "Student"}`,
       type: "Student" as const,
       href: `/institute/students/${st.studentId}`,
     })),
-    ...overview.batches.map((b) => ({
+    ...shellData.searchBatches.map((b) => ({
       id: b.id,
       title: b.name,
       subtitle: `${b.subjectName} • ${b.enrolledCount} student${b.enrolledCount === 1 ? "" : "s"}`,
       type: "Batch" as const,
       href: "/institute/batches",
     })),
-    ...broadcastsSearchRows.map((br) => ({
-      id: String(br.id),
+    ...shellData.searchBroadcasts.map((br) => ({
+      id: br.id,
       title: br.title,
-      subtitle: `${br.subject_name || "General"} • ${br.type === "test" ? "Coaching Test" : br.type === "routine" ? "Daily Routine" : "Homework"}`,
+      subtitle: `${br.subjectName || "General"} • ${br.type === "test" ? "Coaching Test" : br.type === "routine" ? "Daily Routine" : "Homework"}`,
       type: (br.type === "test" ? "Test" : "Task") as GlobalSearchItem["type"],
       href: br.type === "test" ? "/institute/exams" : "/institute/homework",
     })),
@@ -179,7 +194,7 @@ async function AuthenticatedInstitute({
     {
       id: "nav-settings",
       title: "Institute Settings & Join Code",
-      subtitle: `Code ${overview.institute.joinCode} • Profile & backups`,
+      subtitle: `Code ${shellData.institute.joinCode} • Profile & backups`,
       type: "Subject",
       href: "/institute/settings",
     },
@@ -205,11 +220,11 @@ async function AuthenticatedInstitute({
     <InstituteShell
       user={workspaceUser}
       institute={{
-        id: overview.institute.id,
-        name: overview.institute.name,
-        joinCode: overview.institute.joinCode,
-        city: overview.institute.city,
-        coachingType: overview.institute.coachingType,
+        id: shellData.institute.id,
+        name: shellData.institute.name,
+        joinCode: shellData.institute.joinCode,
+        city: shellData.institute.city,
+        coachingType: shellData.institute.coachingType,
       }}
       searchItems={searchItems}
       notifications={notifications}

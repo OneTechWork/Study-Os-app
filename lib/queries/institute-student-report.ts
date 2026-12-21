@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
 import {
@@ -281,13 +281,8 @@ export async function getInstituteStudentReport(
     return null;
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) return null;
+  const user = await getCachedServerUser();
+  if (!user) return null;
 
   const admin = createAdminClient();
   const { data: instRow } = await admin

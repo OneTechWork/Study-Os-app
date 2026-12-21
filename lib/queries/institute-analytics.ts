@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   addDaysToDateKey,
@@ -105,14 +106,10 @@ function toTitleCase(raw: string): string {
     .join(" ");
 }
 
-export async function getInstituteAnalyticsData(): Promise<InstituteAnalyticsData | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) return null;
+export const getInstituteAnalyticsData = cache(
+  async (): Promise<InstituteAnalyticsData | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
 
   const admin = createAdminClient();
   const { data: instRow } = await admin
@@ -634,4 +631,4 @@ export async function getInstituteAnalyticsData(): Promise<InstituteAnalyticsDat
     lowestStudiedSubjectName,
     leaderboard,
   };
-}
+});

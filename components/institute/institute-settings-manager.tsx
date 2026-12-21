@@ -221,33 +221,10 @@ export function InstituteSettingsManager({
 
   return (
     <div className="studyos-settings-root relative pb-12 lg:pb-8">
-      {/* Scoped Layout Rules: Full-Screen Mobile Settings + Side-by-Side Desktop Dual-Sidebar */}
-      <style>{`
-        @media (max-width: 1023px) {
-          body[data-settings-fullscreen="true"] header:not(.studyos-settings-header),
-          body[data-settings-fullscreen="true"] nav:not(.studyos-settings-nav),
-          body[data-settings-fullscreen="true"] [class*="bottom-0"][class*="fixed"]:not(.studyos-settings-keep) {
-            display: none !important;
-          }
-          body[data-settings-fullscreen="true"] main {
-            padding-top: 0.75rem !important;
-            padding-bottom: 5.5rem !important;
-          }
-        }
-        @media (min-width: 1024px) {
-          .studyos-desktop-settings-shell {
-            display: grid;
-            grid-template-columns: 272px minmax(0, 1fr);
-            gap: 1.5rem;
-            align-items: start;
-          }
-        }
-      `}</style>
-
       {/* Ambient Glowing Orbs Behind Glass Cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="ambient-glow-layer pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div className="absolute left-[8%] top-4 h-56 w-56 rounded-full bg-violet-500/20 blur-[95px]" />
         <div className="absolute right-[12%] top-14 h-60 w-60 rounded-full bg-cyan-500/15 blur-[100px]" />

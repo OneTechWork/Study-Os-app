@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
+import { getCachedServerUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
 import {
@@ -148,14 +149,10 @@ interface InstituteActorRoster {
   activeStudentSet: Set<string>;
 }
 
-async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) return null;
+const loadInstituteActorAndRoster = cache(
+  async (): Promise<InstituteActorRoster | null> => {
+    const user = await getCachedServerUser();
+    if (!user) return null;
 
   const admin = createAdminClient();
   const { data: instRow } = await admin
@@ -280,7 +277,7 @@ async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | nul
     studentMap,
     activeStudentSet,
   };
-}
+});
 
 interface RawHomeworkBroadcastRow {
   id: string;
@@ -341,9 +338,10 @@ interface RawLiveExamRow {
   syllabus_notes: string | null;
 }
 
-export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData | null> {
-  const roster = await loadInstituteActorAndRoster();
-  if (!roster) return null;
+export const getInstituteHomeworkData = cache(
+  async (): Promise<InstituteHomeworkData | null> => {
+    const roster = await loadInstituteActorAndRoster();
+    if (!roster) return null;
 
   const admin = createAdminClient();
   const broadcastsList = await fetchAllPaged<RawHomeworkBroadcastRow>((from, to) =>
@@ -512,7 +510,7 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
       pendingSubmissions: totalPending,
     },
   };
-}
+});
 
 function normalizeBroadcastChapters(
   raw: unknown,
@@ -538,9 +536,10 @@ function normalizeBroadcastChapters(
     .filter((x): x is { id: string; title: string } => x !== null);
 }
 
-export async function getInstituteExamsData(): Promise<InstituteExamsData | null> {
-  const roster = await loadInstituteActorAndRoster();
-  if (!roster) return null;
+export const getInstituteExamsData = cache(
+  async (): Promise<InstituteExamsData | null> => {
+    const roster = await loadInstituteActorAndRoster();
+    if (!roster) return null;
 
   const admin = createAdminClient();
   const testList = await fetchAllPaged<RawTestBroadcastRow>((from, to) =>
@@ -753,4 +752,4 @@ export async function getInstituteExamsData(): Promise<InstituteExamsData | null
       studentsBelow50,
     },
   };
-}
+});
