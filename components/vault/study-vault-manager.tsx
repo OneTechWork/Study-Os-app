@@ -118,6 +118,7 @@ export function StudyVaultManager({
   const [deckIds, setDeckIds] = React.useState<string[]>([]);
   const [cardIndex, setCardIndex] = React.useState(0);
   const [isFlipped, setIsFlipped] = React.useState(false);
+  const [deletingItem, setDeletingItem] = React.useState<VaultItem | null>(null);
 
   // Hydrate from localStorage
   React.useEffect(() => {
@@ -323,9 +324,11 @@ export function StudyVaultManager({
     persistItems(next);
   };
 
-  const handleDeleteItem = (id: string) => {
-    const next = items.filter((item) => item.id !== id);
+  const handleConfirmDeleteItem = () => {
+    if (!deletingItem) return;
+    const next = items.filter((item) => item.id !== deletingItem.id);
     persistItems(next);
+    setDeletingItem(null);
     showToast("Card removed from vault.", "success");
   };
 
@@ -341,15 +344,19 @@ export function StudyVaultManager({
   };
 
   const handleExportJson = () => {
+    const now = new Date();
+    const localSlug = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const blob = new Blob([JSON.stringify(items, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `studyos-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `studyos-vault-backup-${localSlug}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast("Study Vault backup exported!", "success");
   };
 
@@ -711,7 +718,7 @@ export function StudyVaultManager({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteItem(item.id)}
+                        onClick={() => setDeletingItem(item)}
                         aria-label="Delete card"
                         className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-rose-400/50 hover:text-rose-300 cursor-pointer"
                       >
@@ -1001,6 +1008,12 @@ export function StudyVaultManager({
                     if (cardIndex < flashcardDeck.length - 1) {
                       setCardIndex((i) => i + 1);
                       setIsFlipped(false);
+                    } else {
+                      setIsFlipped(false);
+                      showToast(
+                        "Kept in Practice queue — flip to review or close.",
+                        "success",
+                      );
                     }
                   }}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
@@ -1031,6 +1044,41 @@ export function StudyVaultManager({
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Delete Vault Card Confirmation Modal */}
+      <Modal
+        open={Boolean(deletingItem)}
+        onClose={() => setDeletingItem(null)}
+        title="Delete Vault Card"
+        description="This permanently removes the card from this browser's Study Vault."
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-slate-300">
+            Are you sure you want to delete{" "}
+            <span className="font-semibold text-white">
+              {deletingItem?.front}
+            </span>
+            ?
+          </p>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-4">
+            <button
+              type="button"
+              onClick={() => setDeletingItem(null)}
+              className="inline-flex h-9 items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.04] px-4 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDeleteItem}
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-gradient-to-r from-rose-600 to-pink-600 px-4 text-xs font-semibold text-white shadow-[0_0_20px_rgba(244,63,94,0.45)] transition-all hover:from-rose-500 hover:to-pink-500 cursor-pointer"
+            >
+              Delete Card
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

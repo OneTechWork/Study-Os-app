@@ -16,6 +16,7 @@ import {
 export interface SyncSmartRemindersOptions {
   client?: SupabaseClient;
   timeZone?: string | null;
+  targetEndpoint?: string;
 }
 
 export interface SyncSmartRemindersResult {
@@ -63,6 +64,7 @@ async function syncInstituteSmartReminders(params: {
   todayMondayIdx: number;
   nowMinutes: number;
   localHour: number;
+  targetEndpoint?: string;
 }): Promise<SyncSmartRemindersResult> {
   const {
     supabase,
@@ -72,6 +74,7 @@ async function syncInstituteSmartReminders(params: {
     todayMondayIdx,
     nowMinutes,
     localHour,
+    targetEndpoint,
   } = params;
 
   const { data: institute, error: instError } = await supabase
@@ -258,7 +261,9 @@ async function syncInstituteSmartReminders(params: {
   }
 
   const results = await Promise.all(
-    pendingNotifications.map((item) => dispatchLockScreenNotification(item)),
+    pendingNotifications.map((item) =>
+      dispatchLockScreenNotification({ ...item, targetEndpoint }),
+    ),
   );
   const sentCount = results.reduce((sum, res) => sum + res.sentCount, 0);
   return {
@@ -305,6 +310,7 @@ export async function syncSmartRemindersForUser(
       todayMondayIdx,
       nowMinutes,
       localHour,
+      targetEndpoint: options?.targetEndpoint,
     });
   }
 
@@ -531,7 +537,12 @@ export async function syncSmartRemindersForUser(
   }
 
   const results = await Promise.all(
-    pendingNotifications.map((item) => dispatchLockScreenNotification(item)),
+    pendingNotifications.map((item) =>
+      dispatchLockScreenNotification({
+        ...item,
+        targetEndpoint: options?.targetEndpoint,
+      }),
+    ),
   );
 
   const sentCount = results.reduce((sum, res) => sum + res.sentCount, 0);

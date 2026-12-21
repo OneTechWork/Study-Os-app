@@ -112,6 +112,7 @@ async function JoinInstituteResolver({
   }));
 
   const isAlreadyConnected = existingLinkRes.data?.status === "active";
+  const isRemoved = existingLinkRes.data?.status === "removed";
   const studentName =
     profileRes.data?.full_name?.trim() ||
     (typeof user?.user_metadata?.full_name === "string"
@@ -124,6 +125,7 @@ async function JoinInstituteResolver({
       batches={batches}
       isAuthenticated={Boolean(user)}
       isAlreadyConnected={isAlreadyConnected}
+      isRemoved={isRemoved}
       studentName={studentName}
     />
   );

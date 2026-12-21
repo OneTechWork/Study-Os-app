@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
+import { fetchAllPaged } from "@/lib/institute/sync-helpers";
 
 export interface DashboardActionResult {
   success: boolean;
@@ -50,14 +51,18 @@ export async function nudgeAllAtRiskStudentsAction(input: {
     return { success: false, error: "No at-risk students selected." };
   }
 
-  const { data: activeLinks } = await ctx.admin
-    .from("institute_students")
-    .select("student_id")
-    .eq("institute_id", ctx.institute.id)
-    .eq("status", "active");
+  const activeLinks = await fetchAllPaged<{ student_id: string }>(
+    (from, to) =>
+      ctx.admin
+        .from("institute_students")
+        .select("student_id")
+        .eq("institute_id", ctx.institute.id)
+        .eq("status", "active")
+        .range(from, to),
+  );
 
   const activeSet = new Set(
-    (activeLinks ?? []).map((row) => String(row.student_id)),
+    activeLinks.map((row) => String(row.student_id)),
   );
   const validIds = requestedIds.filter((id) => activeSet.has(id));
 
@@ -130,24 +135,30 @@ export async function sendBatchClassAlertAction(input: {
     return { success: false, error: "Batch not found in your institute." };
   }
 
-  const [{ data: activeLinks }, { data: enrollments }] = await Promise.all([
-    ctx.admin
-      .from("institute_students")
-      .select("student_id")
-      .eq("institute_id", ctx.institute.id)
-      .eq("status", "active"),
-    ctx.admin
-      .from("batch_enrollments")
-      .select("student_id")
-      .eq("batch_id", batch.id),
+  const [activeLinks, enrollments] = await Promise.all([
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("institute_students")
+        .select("student_id")
+        .eq("institute_id", ctx.institute.id)
+        .eq("status", "active")
+        .range(from, to),
+    ),
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("batch_enrollments")
+        .select("student_id")
+        .eq("batch_id", batch.id)
+        .range(from, to),
+    ),
   ]);
 
   const activeSet = new Set(
-    (activeLinks ?? []).map((row) => String(row.student_id)),
+    activeLinks.map((row) => String(row.student_id)),
   );
   const targetIds = Array.from(
     new Set(
-      (enrollments ?? [])
+      enrollments
         .map((row) => String(row.student_id))
         .filter((id) => activeSet.has(id)),
     ),

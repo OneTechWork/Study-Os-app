@@ -27,7 +27,7 @@ export async function getUserExams(): Promise<StudyExam[]> {
   const { data: rows, error } = await supabase
     .from("exams")
     .select(
-      "id, user_id, subject_id, title, exam_date, start_time, room, syllabus_notes, readiness_percent, created_at",
+      "id, user_id, subject_id, title, exam_date, start_time, room, syllabus_notes, readiness_percent, broadcast_id, institute_name, created_at",
     )
     .eq("user_id", user.id)
     .order("exam_date", { ascending: true })
@@ -46,6 +46,8 @@ export async function getUserExams(): Promise<StudyExam[]> {
     room: row.room ?? "",
     syllabusNotes: row.syllabus_notes ?? "",
     readinessPercent: clampReadiness(row.readiness_percent),
+    broadcastId: row.broadcast_id ?? null,
+    instituteName: row.institute_name ?? null,
     createdAt: row.created_at,
   }));
 }

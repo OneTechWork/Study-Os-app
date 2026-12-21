@@ -176,6 +176,28 @@ export async function createTaskAction(
     };
   }
 
+  const { data: existingTask, error: existingError } = await supabase
+    .from("tasks")
+    .select("id, broadcast_id")
+    .eq("id", taskId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingError || !existingTask) {
+    return {
+      success: false,
+      error: "Task not found in your account.",
+    };
+  }
+
+  if (existingTask.broadcast_id) {
+    return {
+      success: false,
+      error:
+        "This task is synced from your coaching institute and cannot be edited. You can still check it off when completed.",
+    };
+  }
+
   if (validation.sanitized.subject_id) {
     const { data: ownedSubject } = await supabase
       .from("subjects")
@@ -234,6 +256,28 @@ export async function updateTaskAction(
     return {
       success: false,
       error: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  const { data: existingTask, error: existingError } = await supabase
+    .from("tasks")
+    .select("id, broadcast_id")
+    .eq("id", taskId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingError || !existingTask) {
+    return {
+      success: false,
+      error: "Task not found in your account.",
+    };
+  }
+
+  if (existingTask.broadcast_id) {
+    return {
+      success: false,
+      error:
+        "This task is synced from your coaching institute and cannot be edited. You can still check it off when completed.",
     };
   }
 
@@ -361,6 +405,27 @@ export async function deleteTaskAction(taskId: string): Promise<ActionResult> {
     return {
       success: false,
       error: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  const { data: existingTask, error: fetchError } = await supabase
+    .from("tasks")
+    .select("id, broadcast_id")
+    .eq("id", taskId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (fetchError || !existingTask) {
+    return {
+      success: false,
+      error: "Task not found in your account.",
+    };
+  }
+
+  if (existingTask.broadcast_id) {
+    return {
+      success: false,
+      error: "Tasks assigned by your coaching institute cannot be deleted.",
     };
   }
 

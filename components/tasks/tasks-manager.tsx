@@ -14,6 +14,8 @@ import {
   Clock,
   Sparkles,
   Repeat,
+  Building2,
+  Lock,
 } from "lucide-react";
 import type { Subject, SubjectColor, TaskPriority, TaskStatus } from "@/types";
 import { cn } from "@/lib/utils";
@@ -772,6 +774,13 @@ export function TasksManager({
                         </span>
                       )}
 
+                      {task.broadcastId && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-violet-200 shadow-[0_0_12px_rgba(139,92,246,0.22)]">
+                          <Building2 className="h-2.5 w-2.5 text-violet-300" />
+                          <span>{task.instituteName || "Coaching"}</span>
+                        </span>
+                      )}
+
                       <span
                         className={cn(
                           "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase",
@@ -857,25 +866,35 @@ export function TasksManager({
                   </div>
                 </div>
 
-                {/* Right: Glass Edit & Delete Actions */}
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(task)}
-                    aria-label={`Edit "${task.title}"`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white hover:shadow-[0_0_14px_rgba(139,92,246,0.3)] cursor-pointer"
+                {/* Right: Glass Edit & Delete Actions (Locked for Coaching Broadcasts) */}
+                {task.broadcastId ? (
+                  <span
+                    title={`Synced from ${task.instituteName || "your coaching institute"}`}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-violet-400/30 bg-violet-500/10 px-2.5 text-[11px] font-medium text-violet-200/90"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeletingTask(task)}
-                    aria-label={`Delete "${task.title}"`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 hover:shadow-[0_0_14px_rgba(244,63,94,0.3)] cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                    <Lock className="h-3 w-3 text-violet-300" />
+                    <span className="hidden sm:inline">Synced</span>
+                  </span>
+                ) : (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(task)}
+                      aria-label={`Edit "${task.title}"`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white hover:shadow-[0_0_14px_rgba(139,92,246,0.3)] cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingTask(task)}
+                      aria-label={`Delete "${task.title}"`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 hover:shadow-[0_0_14px_rgba(244,63,94,0.3)] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

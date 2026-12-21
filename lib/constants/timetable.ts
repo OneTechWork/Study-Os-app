@@ -7,6 +7,7 @@ export interface TimetablePeriod {
   topic: string;
   room: string;
   batchId?: string | null;
+  instituteBatchId?: string | null;
 }
 
 export const DAYS_OF_WEEK: ReadonlyArray<{

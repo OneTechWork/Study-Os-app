@@ -10,7 +10,13 @@ export interface StudyTask {
   status: TaskStatus;
   repeatDays: number[] | null; // 0 = Mon ... 6 = Sun
   lastCompletedDate: string | null; // YYYY-MM-DD
+  broadcastId?: string | null;
+  instituteName?: string | null;
   createdAt: string;
+}
+
+export function isCoachingTask(task: Pick<StudyTask, "broadcastId">): boolean {
+  return Boolean(task.broadcastId);
 }
 
 export const TASK_PRIORITIES: ReadonlyArray<{

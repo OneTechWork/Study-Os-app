@@ -40,13 +40,27 @@ function AuthGlassSkeleton() {
 async function RegisterContent({
   searchParams,
 }: {
-  searchParams: Promise<{ role?: string }>;
+  searchParams: Promise<{ role?: string; redirectTo?: string }>;
 }) {
   const params = await searchParams;
+  const rawRedirect = params?.redirectTo;
+  const safeRedirect =
+    typeof rawRedirect === "string" &&
+    rawRedirect.startsWith("/") &&
+    !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : null;
 
-  if (params?.role === "student") {
+  if (params?.role === "student" || safeRedirect?.startsWith("/join/")) {
     return <SlidingAuthCard initialMode="register" />;
   }
+
+  const studentHref = safeRedirect
+    ? `/register?role=student&redirectTo=${encodeURIComponent(safeRedirect)}`
+    : "/register?role=student";
+  const signInHref = safeRedirect
+    ? `/login?redirectTo=${encodeURIComponent(safeRedirect)}`
+    : "/login";
 
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#050508] px-4 py-6 text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white sm:px-6 sm:py-8">
@@ -85,7 +99,7 @@ async function RegisterContent({
         </Link>
 
         <Link
-          href="/login"
+          href={signInHref}
           className="justify-self-end rounded-full px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:text-white"
         >
           Sign in
@@ -114,7 +128,7 @@ async function RegisterContent({
         <div className="grid gap-4 md:grid-cols-2 md:gap-5">
           {/* Student Card */}
           <Link
-            href="/register?role=student"
+            href={studentHref}
             className="group relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-white/[0.1] bg-[#0B0B11]/90 p-6 backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400/40 hover:bg-[#0E0E17] sm:p-7"
           >
             <div
@@ -212,7 +226,7 @@ async function RegisterContent({
           <p className="text-sm text-zinc-400">
             Already have a Student or Institute account?{" "}
             <Link
-              href="/login"
+              href={signInHref}
               className="whitespace-nowrap border-b border-violet-300/50 pb-0.5 font-medium text-violet-200 transition-colors hover:border-white hover:text-white"
             >
               Sign in here
@@ -242,7 +256,7 @@ async function RegisterContent({
 }
 
 interface RegisterChooserPageProps {
-  searchParams: Promise<{ role?: string }>;
+  searchParams: Promise<{ role?: string; redirectTo?: string }>;
 }
 
 export default function RegisterChooserPage({

@@ -418,13 +418,17 @@ export function InstituteCommandCenter({
         const scopedDone = b.completedStudentIds.filter((id) =>
           scopedStudentSet.has(id),
         ).length;
-        const scopedPending = b.pendingStudentIds.filter((id) =>
+        const scopedPendingIds = b.pendingStudentIds.filter((id) =>
           scopedStudentSet.has(id),
-        ).length;
+        );
+        const scopedPending = scopedPendingIds.length;
         const scopedTargeted = b.targetedStudentIds.filter((id) =>
           scopedStudentSet.has(id),
         ).length;
-        const effectiveTotal = Math.max(scopedDone + scopedPending, scopedTargeted);
+        const effectiveTotal = Math.max(
+          scopedDone + scopedPending,
+          scopedTargeted,
+        );
         const progressPercent =
           effectiveTotal > 0
             ? Math.round((scopedDone / effectiveTotal) * 100)
@@ -432,12 +436,14 @@ export function InstituteCommandCenter({
 
         return {
           ...b,
+          scopedPendingIds,
           scopedPending,
           scopedDone,
           effectiveTotal,
           progressPercent,
         };
       })
+      .filter((b) => b.effectiveTotal > 0)
       .slice(0, 3);
   }, [data.recentBroadcasts, scopedStudentSet]);
 
@@ -505,15 +511,19 @@ export function InstituteCommandCenter({
   };
 
   const handleRemindBroadcast = async (
-    broadcast: CommandRecentBroadcastItem,
+    broadcast: CommandRecentBroadcastItem & { scopedPendingIds?: string[] },
   ) => {
     if (remindingBroadcastId || remindedBroadcastIds.has(broadcast.id)) return;
     setRemindingBroadcastId(broadcast.id);
+    const targetOptions =
+      selectedBatchId !== "all" && broadcast.scopedPendingIds?.length
+        ? { targetStudentIds: broadcast.scopedPendingIds }
+        : undefined;
     try {
       const res =
         broadcast.type === "test"
-          ? await nudgeLowReadinessStudentsAction(broadcast.id)
-          : await remindPendingHomeworkAction(broadcast.id);
+          ? await nudgeLowReadinessStudentsAction(broadcast.id, targetOptions)
+          : await remindPendingHomeworkAction(broadcast.id, targetOptions);
       if (res.success) {
         setRemindedBroadcastIds((prev) => new Set(prev).add(broadcast.id));
         showToast(res.message ?? "Reminder sent!", "success");
@@ -1032,7 +1042,9 @@ export function InstituteCommandCenter({
                   <div className="glass-subcard mt-4 flex flex-col items-center justify-center rounded-2xl px-4 py-8 text-center">
                     <Clock className="h-6 w-6 text-violet-300" />
                     <p className="mt-2 text-xs font-semibold text-white">
-                      No homework or tests assigned yet
+                      {selectedBatchId !== "all"
+                        ? "No homework or tests assigned to this batch yet"
+                        : "No homework or tests assigned yet"}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-400">
                       Assign a practice sheet or test to monitor live completion.

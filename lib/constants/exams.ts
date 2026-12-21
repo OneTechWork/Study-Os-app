@@ -7,5 +7,7 @@ export interface StudyExam {
   room: string;
   syllabusNotes: string;
   readinessPercent: number; // 0 to 100
+  broadcastId?: string | null;
+  instituteName?: string | null;
   createdAt: string;
 }

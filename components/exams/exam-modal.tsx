@@ -22,14 +22,19 @@ export interface ExamModalProps {
   onClose: () => void;
   subjects: Subject[];
   editingExam: StudyExam | null;
+  todayStr?: string;
   hasSyncedChapters?: boolean;
   isSubmitting?: boolean;
   errorMessage?: string | null;
   onSubmit: (values: ExamFormValues) => Promise<void> | void;
 }
 
-function getDefaultNextWeekDate(): string {
-  return addDaysToDateKey(getDateKeyInTimeZone(new Date()), 7);
+function getDefaultNextWeekDate(todayStr?: string): string {
+  const baseKey =
+    todayStr && /^\d{4}-\d{2}-\d{2}$/.test(todayStr)
+      ? todayStr
+      : getDateKeyInTimeZone(new Date());
+  return addDaysToDateKey(baseKey, 7);
 }
 
 export function ExamModal({
@@ -37,42 +42,64 @@ export function ExamModal({
   onClose,
   subjects,
   editingExam,
+  todayStr,
   hasSyncedChapters = false,
   isSubmitting = false,
   errorMessage = null,
   onSubmit,
 }: ExamModalProps) {
-  const [title, setTitle] = React.useState("");
-  const [subjectId, setSubjectId] = React.useState("");
-  const [examDate, setExamDate] = React.useState("");
-  const [startTime, setStartTime] = React.useState("");
-  const [room, setRoom] = React.useState("");
-  const [readinessPercent, setReadinessPercent] = React.useState(0);
-  const [syllabusNotes, setSyllabusNotes] = React.useState("");
+  return (
+    <Modal
+      open={open}
+      onClose={isSubmitting ? () => {} : onClose}
+      title={editingExam ? "Edit Exam" : "Schedule New Exam"}
+      description="Add exam date, venue, syllabus chapters, and preparation progress."
+    >
+      {open && (
+        <ExamModalForm
+          key={editingExam ? `edit-${editingExam.id}` : "new"}
+          onClose={onClose}
+          subjects={subjects}
+          editingExam={editingExam}
+          todayStr={todayStr}
+          hasSyncedChapters={hasSyncedChapters}
+          isSubmitting={isSubmitting}
+          errorMessage={errorMessage}
+          onSubmit={onSubmit}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function ExamModalForm({
+  onClose,
+  subjects,
+  editingExam,
+  todayStr,
+  hasSyncedChapters = false,
+  isSubmitting = false,
+  errorMessage = null,
+  onSubmit,
+}: Omit<ExamModalProps, "open">) {
+  const [title, setTitle] = React.useState(editingExam?.title ?? "");
+  const [subjectId, setSubjectId] = React.useState(
+    editingExam ? (editingExam.subjectId ?? "") : (subjects[0]?.id ?? ""),
+  );
+  const [examDate, setExamDate] = React.useState(
+    editingExam?.examDate ?? getDefaultNextWeekDate(todayStr),
+  );
+  const [startTime, setStartTime] = React.useState(
+    editingExam ? (editingExam.startTime ?? "") : "09:00",
+  );
+  const [room, setRoom] = React.useState(editingExam?.room ?? "");
+  const [readinessPercent, setReadinessPercent] = React.useState(
+    editingExam ? editingExam.readinessPercent : 20,
+  );
+  const [syllabusNotes, setSyllabusNotes] = React.useState(
+    editingExam?.syllabusNotes ?? "",
+  );
   const [localError, setLocalError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-
-    setLocalError(null);
-    if (editingExam) {
-      setTitle(editingExam.title);
-      setSubjectId(editingExam.subjectId ?? "");
-      setExamDate(editingExam.examDate);
-      setStartTime(editingExam.startTime ?? "");
-      setRoom(editingExam.room ?? "");
-      setReadinessPercent(editingExam.readinessPercent);
-      setSyllabusNotes(editingExam.syllabusNotes ?? "");
-    } else {
-      setTitle("");
-      setSubjectId(subjects[0]?.id ?? "");
-      setExamDate(getDefaultNextWeekDate());
-      setStartTime("09:00");
-      setRoom("");
-      setReadinessPercent(20);
-      setSyllabusNotes("");
-    }
-  }, [open, editingExam, subjects]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -104,12 +131,7 @@ export function ExamModal({
   const activeError = errorMessage || localError;
 
   return (
-    <Modal
-      open={open}
-      onClose={isSubmitting ? () => {} : onClose}
-      title={editingExam ? "Edit Exam" : "Schedule New Exam"}
-      description="Add exam date, venue, syllabus chapters, and preparation progress."
-    >
+    <>
       {activeError && (
         <div
           role="alert"
@@ -311,6 +333,6 @@ export function ExamModal({
           </button>
         </div>
       </form>
-    </Modal>
+    </>
   );
 }

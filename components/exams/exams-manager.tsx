@@ -15,9 +15,16 @@ import {
   Sparkles,
   BookOpen,
   ListChecks,
+  Building2,
+  Lock,
 } from "lucide-react";
 import type { Subject, SubjectColor } from "@/types";
 import { cn } from "@/lib/utils";
+import {
+  getDateKeyInTimeZone,
+  getDaysDifferenceFromKeys,
+  isValidTimeZone,
+} from "@/lib/date-utils";
 import type { StudyExam } from "@/lib/constants/exams";
 import {
   createExamAction,
@@ -37,6 +44,8 @@ export interface ExamsManagerProps {
   subjects: Subject[];
   exams: StudyExam[];
   examAlertDays?: number;
+  timeZone?: string;
+  initialTodayStr?: string;
 }
 
 const DOT_GLOW_CLASSES: Record<SubjectColor, string> = {
@@ -48,27 +57,20 @@ const DOT_GLOW_CLASSES: Record<SubjectColor, string> = {
   cyan: "bg-cyan-400 shadow-[0_0_8px_#22d3ee]",
 };
 
-function getTodayDateString(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function getDaysDifference(examDate: string, todayStr: string): number {
-  const examMs = new Date(`${examDate}T00:00:00`).getTime();
-  const todayMs = new Date(`${todayStr}T00:00:00`).getTime();
-  return Math.round((examMs - todayMs) / (1000 * 60 * 60 * 24));
+  return getDaysDifferenceFromKeys(examDate, todayStr);
 }
 
 function formatExamDateLabel(examDate: string): string {
-  const parsed = new Date(`${examDate}T00:00:00`);
-  return parsed.toLocaleDateString("en-US", {
+  const [y, m, d] = examDate.split("-").map(Number);
+  if (!y || !m || !d) return examDate;
+  const noonUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return noonUtc.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -122,10 +124,39 @@ function getCountdownPill(daysLeft: number, alertDays = 7): {
   };
 }
 
-export function ExamsManager({ subjects, exams, examAlertDays = 7 }: ExamsManagerProps) {
+export function ExamsManager({
+  subjects,
+  exams,
+  examAlertDays = 7,
+  timeZone,
+  initialTodayStr,
+}: ExamsManagerProps) {
   const router = useRouter();
   const { showToast } = useToast();
-  const todayStr = React.useMemo(() => getTodayDateString(), []);
+  const effectiveTimeZone = isValidTimeZone(timeZone) ? timeZone : undefined;
+  const [todayStr, setTodayStr] = React.useState<string>(
+    () =>
+      initialTodayStr ?? getDateKeyInTimeZone(new Date(), effectiveTimeZone),
+  );
+
+  React.useEffect(() => {
+    const syncToday = () => {
+      const nextKey = getDateKeyInTimeZone(new Date(), effectiveTimeZone);
+      setTodayStr((prev) => (prev === nextKey ? prev : nextKey));
+    };
+
+    syncToday();
+    const timer = window.setInterval(syncToday, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncToday();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [effectiveTimeZone]);
 
   const [timeFilter, setTimeFilter] = React.useState<
     "all" | "upcoming" | "past"
@@ -581,6 +612,13 @@ export function ExamsManager({ subjects, exams, examAlertDays = 7 }: ExamsManage
                       >
                         {countdown.label}
                       </span>
+
+                      {exam.broadcastId && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-violet-200 shadow-[0_0_12px_rgba(139,92,246,0.22)]">
+                          <Building2 className="h-2.5 w-2.5 text-violet-300" />
+                          <span>{exam.instituteName || "Coaching"}</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -597,22 +635,34 @@ export function ExamsManager({ subjects, exams, examAlertDays = 7 }: ExamsManage
                         </span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(exam)}
-                        aria-label={`Edit "${exam.title}"`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white hover:shadow-[0_0_14px_rgba(139,92,246,0.3)] cursor-pointer"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingExam(exam)}
-                        aria-label={`Delete "${exam.title}"`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 hover:shadow-[0_0_14px_rgba(244,63,94,0.3)] cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {exam.broadcastId ? (
+                        <span
+                          title={`Scheduled by ${exam.instituteName || "your coaching institute"}`}
+                          className="inline-flex h-8 items-center gap-1 rounded-xl border border-violet-400/30 bg-violet-500/10 px-2.5 text-[11px] font-medium text-violet-200/90"
+                        >
+                          <Lock className="h-3 w-3 text-violet-300" />
+                          <span className="hidden sm:inline">Synced</span>
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(exam)}
+                            aria-label={`Edit "${exam.title}"`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white hover:shadow-[0_0_14px_rgba(139,92,246,0.3)] cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingExam(exam)}
+                            aria-label={`Delete "${exam.title}"`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 hover:shadow-[0_0_14px_rgba(244,63,94,0.3)] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -789,6 +839,7 @@ export function ExamsManager({ subjects, exams, examAlertDays = 7 }: ExamsManage
         }}
         subjects={subjects}
         editingExam={editingExam}
+        todayStr={todayStr}
         hasSyncedChapters={editingHasChapters}
         isSubmitting={isSubmitting}
         errorMessage={modalError}

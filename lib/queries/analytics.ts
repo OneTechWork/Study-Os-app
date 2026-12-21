@@ -198,6 +198,45 @@ function buildTrailingDays(
   return points;
 }
 
+interface AnalyticsSessionRow {
+  id: string;
+  user_id: string;
+  subject_id: string | null;
+  duration_minutes: number;
+  started_at: string;
+}
+
+async function fetchAllUserStudySessions(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<{ data: AnalyticsSessionRow[]; error: unknown }> {
+  const PAGE_SIZE = 1000;
+  const allRows: AnalyticsSessionRow[] = [];
+
+  for (let page = 0; page < 50; page++) {
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from("study_sessions")
+      .select("id, user_id, subject_id, duration_minutes, started_at")
+      .eq("user_id", userId)
+      .order("started_at", { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      return { data: allRows, error };
+    }
+
+    const batch = (data ?? []) as AnalyticsSessionRow[];
+    allRows.push(...batch);
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return { data: allRows, error: null };
+}
+
 export async function getWorkspaceAnalyticsData(): Promise<WorkspaceAnalyticsData> {
   const [supabase, timeZone] = await Promise.all([
     createClient(),
@@ -306,11 +345,7 @@ export async function getWorkspaceAnalyticsData(): Promise<WorkspaceAnalyticsDat
       )
       .eq("user_id", user.id)
       .order("exam_date", { ascending: true }),
-    supabase
-      .from("study_sessions")
-      .select("id, user_id, subject_id, duration_minutes, started_at")
-      .eq("user_id", user.id)
-      .order("started_at", { ascending: false }),
+    fetchAllUserStudySessions(supabase, user.id),
   ]);
 
   const profile = profileRes.data as Pick<

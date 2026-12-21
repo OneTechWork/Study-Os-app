@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   CalendarRange,
   Check,
   Clock,
@@ -111,6 +112,8 @@ export function InstituteBatchesManager({
   const [formError, setFormError] = React.useState<string | null>(null);
 
   // Delete state
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<InstituteBatchItem | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   // Manage Students Enrollment Modal state
@@ -210,13 +213,14 @@ export function InstituteBatchesManager({
     }
   };
 
-  const handleDelete = async (batchId: string) => {
-    if (deletingId) return;
-    setDeletingId(batchId);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingId) return;
+    setDeletingId(deleteTarget.id);
     try {
-      const res = await deleteInstituteBatchAction(batchId);
+      const res = await deleteInstituteBatchAction(deleteTarget.id);
       if (res.success) {
         showToast(res.message ?? "Batch deleted.", "success");
+        setDeleteTarget(null);
         router.refresh();
       } else {
         showToast(res.error ?? "Failed to delete batch.", "error");
@@ -365,7 +369,7 @@ export function InstituteBatchesManager({
                     <button
                       type="button"
                       disabled={deletingId === batch.id}
-                      onClick={() => handleDelete(batch.id)}
+                      onClick={() => setDeleteTarget(batch)}
                       aria-label={`Delete ${batch.name}`}
                       title="Delete batch"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition-colors hover:border-rose-400/40 hover:text-rose-300 cursor-pointer"
@@ -729,6 +733,51 @@ export function InstituteBatchesManager({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
               <span>Save Enrollments</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Batch Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingId) setDeleteTarget(null);
+        }}
+        title="Delete Coaching Batch"
+        description="This removes the batch schedule from all enrolled students' StudyOS timetables."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <p className="leading-relaxed">
+              Delete{" "}
+              <span className="font-bold text-white">
+                {deleteTarget?.name}
+              </span>{" "}
+              ({deleteTarget?.enrolledCount ?? 0} enrolled students)? Synced
+              weekly timetable classes for this batch will be removed.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-3">
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={() => setDeleteTarget(null)}
+              className="h-9 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={handleConfirmDelete}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-500/30 disabled:opacity-60 cursor-pointer"
+            >
+              {deletingId && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Delete Batch</span>
             </button>
           </div>
         </div>

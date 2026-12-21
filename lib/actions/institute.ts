@@ -5,11 +5,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   cleanupStudentInstituteMembership,
+  fetchAllPaged,
   normalizeSubjectColor,
   removeBatchTimetableForStudents,
   sanitizeDaysArray,
   syncBatchTimetableToStudent,
 } from "@/lib/institute/sync-helpers";
+import { updateInstituteProfileAction } from "@/lib/actions/institute-settings";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
 import type { SubjectColor } from "@/types";
 
@@ -100,6 +102,8 @@ export async function lookupStudentBySyncKeyAction(rawKey: string): Promise<{
   };
 }
 
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
 export async function connectStudentToInstituteAction(input: {
   studentId: string;
   batchId?: string | null;
@@ -110,7 +114,16 @@ export async function connectStudentToInstituteAction(input: {
     return { success: false, error: "Unauthorized institute session." };
   }
 
-  const cleanRoll = input.rollNo?.trim() || null;
+  const { data: existingLink } = await ctx.admin
+    .from("institute_students")
+    .select("id, status, roll_no, joined_at")
+    .eq("institute_id", ctx.institute.id)
+    .eq("student_id", input.studentId)
+    .maybeSingle();
+
+  const wasAlreadyActive = existingLink?.status === "active";
+  const cleanRoll = input.rollNo?.trim().slice(0, 40) || null;
+  const resolvedRoll = cleanRoll ?? existingLink?.roll_no ?? null;
 
   const { error: linkError } = await ctx.admin
     .from("institute_students")
@@ -118,10 +131,10 @@ export async function connectStudentToInstituteAction(input: {
       {
         institute_id: ctx.institute.id,
         student_id: input.studentId,
-        roll_no: cleanRoll,
+        roll_no: resolvedRoll,
         status: "active",
         connected_via: "sync_key",
-        joined_at: new Date().toISOString(),
+        joined_at: existingLink?.joined_at ?? new Date().toISOString(),
       },
       { onConflict: "institute_id,student_id" },
     );
@@ -156,22 +169,24 @@ export async function connectStudentToInstituteAction(input: {
     }
   }
 
-  // Notify student inside their StudyOS notification feed & lock screen
-  await Promise.all([
-    ctx.admin.from("user_notifications").insert({
-      user_id: input.studentId,
-      title: `Connected to ${ctx.institute.name}`,
-      body: "Your coaching timetable, homework assignments, and exam alerts are now synced.",
-      category: "institute",
-      url: "/timetable",
-    }),
-    sendInstitutePushToStudents(ctx.admin, [input.studentId], {
-      title: `Connected to ${ctx.institute.name}`,
-      body: "Your coaching timetable, homework assignments, and exam alerts are now synced.",
-      url: "/timetable",
-      tag: `institute-connect-${ctx.institute.id}`,
-    }),
-  ]);
+  // Notify student inside their StudyOS notification feed & lock screen on initial connect
+  if (!wasAlreadyActive) {
+    await Promise.all([
+      ctx.admin.from("user_notifications").insert({
+        user_id: input.studentId,
+        title: `Connected to ${ctx.institute.name}`,
+        body: "Your coaching timetable, homework assignments, and exam alerts are now synced.",
+        category: "institute",
+        url: "/timetable",
+      }),
+      sendInstitutePushToStudents(ctx.admin, [input.studentId], {
+        title: `Connected to ${ctx.institute.name}`,
+        body: "Your coaching timetable, homework assignments, and exam alerts are now synced.",
+        url: "/timetable",
+        tag: `institute-connect-${ctx.institute.id}`,
+      }),
+    ]);
+  }
 
   revalidatePath("/institute/dashboard");
   revalidatePath("/institute/students");
@@ -236,26 +251,29 @@ export async function createInstituteBatchAction(input: {
     return { success: false, error: "Batch name and subject are required." };
   }
 
-  if (input.endTime <= input.startTime) {
+  const startTime = input.startTime.trim().slice(0, 5);
+  const endTime = input.endTime.trim().slice(0, 5);
+  if (
+    !TIME_24H_REGEX.test(startTime) ||
+    !TIME_24H_REGEX.test(endTime) ||
+    endTime <= startTime
+  ) {
     return {
       success: false,
       error: "End time must be after start time.",
     };
   }
 
-  const repeatDays =
-    Array.isArray(input.repeatDays) && input.repeatDays.length > 0
-      ? input.repeatDays
-      : [0, 1, 2, 3, 4, 5];
+  const repeatDays = sanitizeDaysArray(input.repeatDays, [0, 1, 2, 3, 4, 5]);
 
   const { error } = await ctx.admin.from("institute_batches").insert({
     institute_id: ctx.institute.id,
     name,
     subject_name: subjectName,
-    color: input.color || "violet",
+    color: normalizeSubjectColor(input.color),
     repeat_days: repeatDays,
-    start_time: input.startTime,
-    end_time: input.endTime,
+    start_time: startTime,
+    end_time: endTime,
     room: input.room?.trim() || null,
   });
 
@@ -295,6 +313,10 @@ export async function deleteInstituteBatchAction(
   revalidatePath("/institute/dashboard");
   revalidatePath("/institute/batches");
   revalidatePath("/institute/students");
+  revalidatePath("/institute/analytics");
+  revalidatePath("/institute/homework");
+  revalidatePath("/institute/exams");
+  revalidatePath("/timetable");
 
   return {
     success: true,
@@ -329,7 +351,11 @@ export async function updateInstituteBatchAction(input: {
 
   const startTime = input.startTime.trim().slice(0, 5);
   const endTime = input.endTime.trim().slice(0, 5);
-  if (!startTime || !endTime || endTime <= startTime) {
+  if (
+    !TIME_24H_REGEX.test(startTime) ||
+    !TIME_24H_REGEX.test(endTime) ||
+    endTime <= startTime
+  ) {
     return {
       success: false,
       error: "End time must be after start time.",
@@ -374,32 +400,39 @@ export async function updateInstituteBatchAction(input: {
     };
   }
 
-  const [{ data: enrolledRows }, { data: activeLinks }] = await Promise.all([
-    ctx.admin
-      .from("batch_enrollments")
-      .select("student_id")
-      .eq("batch_id", batchId),
-    ctx.admin
-      .from("institute_students")
-      .select("student_id")
-      .eq("institute_id", ctx.institute.id)
-      .eq("status", "active"),
+  const [enrolledRows, activeLinks] = await Promise.all([
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("batch_enrollments")
+        .select("student_id")
+        .eq("batch_id", batchId)
+        .range(from, to),
+    ),
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("institute_students")
+        .select("student_id")
+        .eq("institute_id", ctx.institute.id)
+        .eq("status", "active")
+        .range(from, to),
+    ),
   ]);
 
   const activeSet = new Set(
-    (activeLinks ?? []).map((row) => String(row.student_id)),
+    activeLinks.map((row) => String(row.student_id)),
   );
   const enrolledStudentIds = Array.from(
     new Set(
-      (enrolledRows ?? [])
+      enrolledRows
         .map((row) => String(row.student_id))
         .filter((id) => activeSet.has(id)),
     ),
   );
 
-  if (enrolledStudentIds.length > 0) {
+  for (let i = 0; i < enrolledStudentIds.length; i += 15) {
+    const chunk = enrolledStudentIds.slice(i, i + 15);
     await Promise.all(
-      enrolledStudentIds.map((studentId) =>
+      chunk.map((studentId) =>
         syncBatchTimetableToStudent(
           ctx.admin,
           studentId,
@@ -449,20 +482,26 @@ export async function updateBatchEnrollmentsAction(input: {
     return { success: false, error: "Batch not found in your institute." };
   }
 
-  const [{ data: activeLinks }, { data: currentEnrollments }] = await Promise.all([
-    ctx.admin
-      .from("institute_students")
-      .select("student_id")
-      .eq("institute_id", ctx.institute.id)
-      .eq("status", "active"),
-    ctx.admin
-      .from("batch_enrollments")
-      .select("student_id")
-      .eq("batch_id", batch.id),
+  const [activeLinks, currentEnrollments] = await Promise.all([
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("institute_students")
+        .select("student_id")
+        .eq("institute_id", ctx.institute.id)
+        .eq("status", "active")
+        .range(from, to),
+    ),
+    fetchAllPaged<{ student_id: string }>((from, to) =>
+      ctx.admin
+        .from("batch_enrollments")
+        .select("student_id")
+        .eq("batch_id", batch.id)
+        .range(from, to),
+    ),
   ]);
 
   const activeSet = new Set(
-    (activeLinks ?? []).map((row) => String(row.student_id)),
+    activeLinks.map((row) => String(row.student_id)),
   );
   const nextIds = Array.from(
     new Set(
@@ -474,7 +513,7 @@ export async function updateBatchEnrollmentsAction(input: {
   const nextSet = new Set(nextIds);
 
   const currentIds = Array.from(
-    new Set((currentEnrollments ?? []).map((row) => String(row.student_id))),
+    new Set(currentEnrollments.map((row) => String(row.student_id))),
   );
   const currentSet = new Set(currentIds);
 
@@ -482,59 +521,70 @@ export async function updateBatchEnrollmentsAction(input: {
   const removedIds = currentIds.filter((id) => !nextSet.has(id));
 
   if (addedIds.length > 0) {
-    const { error: upsertError } = await ctx.admin
-      .from("batch_enrollments")
-      .upsert(
-        addedIds.map((studentId) => ({
-          batch_id: batch.id,
-          student_id: studentId,
-        })),
-        { onConflict: "batch_id,student_id" },
-      );
+    for (let i = 0; i < addedIds.length; i += 200) {
+      const chunk = addedIds.slice(i, i + 200);
+      const { error: upsertError } = await ctx.admin
+        .from("batch_enrollments")
+        .upsert(
+          chunk.map((studentId) => ({
+            batch_id: batch.id,
+            student_id: studentId,
+          })),
+          { onConflict: "batch_id,student_id" },
+        );
 
-    if (upsertError) {
-      return { success: false, error: upsertError.message };
+      if (upsertError) {
+        return { success: false, error: upsertError.message };
+      }
     }
 
-    await Promise.all(
-      addedIds.map((studentId) =>
-        syncBatchTimetableToStudent(
-          ctx.admin,
-          studentId,
-          batch,
-          ctx.institute.name,
+    for (let i = 0; i < addedIds.length; i += 15) {
+      const chunk = addedIds.slice(i, i + 15);
+      await Promise.all(
+        chunk.map((studentId) =>
+          syncBatchTimetableToStudent(
+            ctx.admin,
+            studentId,
+            batch,
+            ctx.institute.name,
+          ),
         ),
-      ),
-    );
+      );
+    }
 
-    await Promise.all([
-      ctx.admin.from("user_notifications").insert(
-        addedIds.map((studentId) => ({
+    for (let i = 0; i < addedIds.length; i += 200) {
+      const chunk = addedIds.slice(i, i + 200);
+      await ctx.admin.from("user_notifications").insert(
+        chunk.map((studentId) => ({
           user_id: studentId,
           title: `Added to ${batch.name}`,
           body: `${batch.subject_name} (${String(batch.start_time).slice(0, 5)} – ${String(batch.end_time).slice(0, 5)}) synced to your timetable.`,
           category: "timetable",
           url: "/timetable",
         })),
-      ),
-      sendInstitutePushToStudents(ctx.admin, addedIds, {
-        title: `Added to ${batch.name}`,
-        body: `${batch.subject_name} (${String(batch.start_time).slice(0, 5)} – ${String(batch.end_time).slice(0, 5)}) synced to your timetable.`,
-        url: "/timetable",
-        tag: `institute-batch-${batch.id}`,
-      }),
-    ]);
+      );
+    }
+
+    await sendInstitutePushToStudents(ctx.admin, addedIds, {
+      title: `Added to ${batch.name}`,
+      body: `${batch.subject_name} (${String(batch.start_time).slice(0, 5)} – ${String(batch.end_time).slice(0, 5)}) synced to your timetable.`,
+      url: "/timetable",
+      tag: `institute-batch-${batch.id}`,
+    });
   }
 
   if (removedIds.length > 0) {
-    const { error: deleteEnrollError } = await ctx.admin
-      .from("batch_enrollments")
-      .delete()
-      .eq("batch_id", batch.id)
-      .in("student_id", removedIds);
+    for (let i = 0; i < removedIds.length; i += 150) {
+      const chunk = removedIds.slice(i, i + 150);
+      const { error: deleteEnrollError } = await ctx.admin
+        .from("batch_enrollments")
+        .delete()
+        .eq("batch_id", batch.id)
+        .in("student_id", chunk);
 
-    if (deleteEnrollError) {
-      return { success: false, error: deleteEnrollError.message };
+      if (deleteEnrollError) {
+        return { success: false, error: deleteEnrollError.message };
+      }
     }
 
     await removeBatchTimetableForStudents(ctx.admin, removedIds, batch.id);
@@ -558,93 +608,10 @@ export async function updateInstituteSettingsAction(input: {
   coachingType: string;
   city?: string;
   subjects?: string;
+  bio?: string;
+  avatarColor?: SubjectColor;
 }): Promise<InstituteActionResult> {
-  const ctx = await getAuthenticatedInstitute();
-  if (!ctx) {
-    return { success: false, error: "Unauthorized institute session." };
-  }
-
-  const name = input.name.trim();
-  const teacherName = input.teacherName.trim();
-  if (name.length < 2 || name.length > 120) {
-    return {
-      success: false,
-      error: "Institute name must be between 2 and 120 characters.",
-    };
-  }
-
-  if (teacherName.length < 2 || teacherName.length > 100) {
-    return {
-      success: false,
-      error: "Teacher / founder name must be between 2 and 100 characters.",
-    };
-  }
-
-  const coachingType =
-    input.coachingType.trim().slice(0, 80) || "Coaching Institute";
-  const city = input.city?.trim().slice(0, 80) || null;
-
-  const seenSubjects = new Set<string>();
-  const subjectsArr: string[] = [];
-  for (const rawItem of (input.subjects ?? "").split(",")) {
-    const cleaned = rawItem.trim().slice(0, 60);
-    if (!cleaned) continue;
-    const key = cleaned.toLowerCase();
-    if (!seenSubjects.has(key)) {
-      seenSubjects.add(key);
-      subjectsArr.push(cleaned);
-    }
-  }
-
-  const [{ error: instError }, { error: profileError }] = await Promise.all([
-    ctx.admin
-      .from("institutes")
-      .update({
-        name,
-        coaching_type: coachingType,
-        city,
-        subjects: subjectsArr,
-      })
-      .eq("id", ctx.institute.id)
-      .eq("owner_id", ctx.user.id),
-    ctx.admin
-      .from("profiles")
-      .update({ full_name: teacherName })
-      .eq("id", ctx.user.id),
-  ]);
-
-  if (instError || profileError) {
-    return {
-      success: false,
-      error:
-        instError?.message ??
-        profileError?.message ??
-        "Unable to save institute settings.",
-    };
-  }
-
-  try {
-    await ctx.admin.auth.admin.updateUserById(ctx.user.id, {
-      user_metadata: {
-        ...(ctx.user.user_metadata ?? {}),
-        full_name: teacherName,
-        institute_name: name,
-      },
-    });
-  } catch {
-    // Profile and institute DB rows already persisted cleanly
-  }
-
-  revalidatePath("/(institute)", "layout");
-  revalidatePath("/institute/settings");
-  revalidatePath("/institute/dashboard");
-  revalidatePath("/institute/analytics");
-  revalidatePath("/institute/notices");
-
-  return {
-    success: true,
-    message: "Institute & teacher profile updated successfully!",
-  };
+  return updateInstituteProfileAction(input);
 }
 
 export async function rotateInstituteJoinCodeAction(): Promise<

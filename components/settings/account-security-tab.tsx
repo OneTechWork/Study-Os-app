@@ -17,6 +17,7 @@ import {
   Unlink,
 } from "lucide-react";
 import type { StudentSettingsData } from "@/lib/constants/settings";
+import { resolveSafeTimeZone } from "@/lib/date-utils";
 import {
   clearCompletedTasksAction,
   deleteAccountPermanentlyAction,
@@ -34,11 +35,13 @@ import type { SettingsBanner } from "./settings-shared";
 
 export interface AccountSecurityTabProps {
   profile: StudentSettingsData;
+  timeZone?: string;
   onBanner: (banner: SettingsBanner) => void;
 }
 
 export function AccountSecurityTab({
   profile,
+  timeZone,
   onBanner,
 }: AccountSecurityTabProps) {
   const router = useRouter();
@@ -51,6 +54,10 @@ export function AccountSecurityTab({
   const [disconnectingId, setDisconnectingId] = React.useState<string | null>(
     null,
   );
+  const [confirmDisconnectInst, setConfirmDisconnectInst] = React.useState<{
+    id: string;
+    instituteName: string;
+  } | null>(null);
 
   const [isExporting, setIsExporting] = React.useState(false);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
@@ -68,11 +75,12 @@ export function AccountSecurityTab({
     const parsed = new Date(profile.createdAt);
     if (Number.isNaN(parsed.getTime())) return "2026";
     return parsed.toLocaleDateString("en-US", {
+      timeZone: resolveSafeTimeZone(timeZone),
       month: "short",
       day: "numeric",
       year: "numeric",
     });
-  }, [profile.createdAt]);
+  }, [profile.createdAt, timeZone]);
 
   const handleCopySyncKey = async () => {
     if (!profile.studentSyncKey && syncKey === "Not generated yet") return;
@@ -142,6 +150,7 @@ export function AccountSecurityTab({
       });
     } finally {
       setDisconnectingId(null);
+      setConfirmDisconnectInst(null);
     }
   };
 
@@ -373,7 +382,12 @@ export function AccountSecurityTab({
                   <button
                     type="button"
                     disabled={disconnectingId === inst.id}
-                    onClick={() => handleDisconnectInstitute(inst.id)}
+                    onClick={() =>
+                      setConfirmDisconnectInst({
+                        id: inst.id,
+                        instituteName: inst.instituteName,
+                      })
+                    }
                     className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
                   >
                     {disconnectingId === inst.id ? (
@@ -532,6 +546,57 @@ export function AccountSecurityTab({
         </div>
       </section>
 
+      {/* Disconnect Institute Confirmation Modal */}
+      <Modal
+        open={Boolean(confirmDisconnectInst)}
+        onClose={() => {
+          if (!disconnectingId) setConfirmDisconnectInst(null);
+        }}
+        title="Disconnect Coaching Institute"
+        description="Your personal Study Vault, private tasks, and study logs will remain untouched."
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-slate-300">
+            Disconnect from{" "}
+            <span className="font-semibold text-white">
+              {confirmDisconnectInst?.instituteName}
+            </span>
+            ? This removes synced coaching batches and batch timetable classes
+            from your schedule.
+          </p>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-4">
+            <button
+              type="button"
+              disabled={Boolean(disconnectingId)}
+              onClick={() => setConfirmDisconnectInst(null)}
+              className="inline-flex h-9 items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.04] px-4 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(disconnectingId)}
+              onClick={() => {
+                if (confirmDisconnectInst) {
+                  void handleDisconnectInstitute(confirmDisconnectInst.id);
+                }
+              }}
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-gradient-to-r from-rose-600 to-pink-600 px-4 text-xs font-semibold text-white shadow-[0_0_20px_rgba(244,63,94,0.45)] transition-all hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 cursor-pointer"
+            >
+              {disconnectingId ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Disconnecting...</span>
+                </>
+              ) : (
+                "Disconnect"
+              )}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Partial Data Reset Confirmation Modal */}
       <Modal
         open={Boolean(dangerAction)}
@@ -548,7 +613,7 @@ export function AccountSecurityTab({
         <div className="space-y-4">
           <p className="text-xs leading-relaxed text-slate-300">
             {dangerAction === "clear_tasks"
-              ? "Are you sure you want to permanently delete all completed tasks? Pending tasks will not be affected."
+              ? "Are you sure you want to permanently delete all personal completed tasks? Pending tasks and coaching-assigned homework will not be affected."
               : "Are you sure you want to delete all logged study sessions? Your weekly progress bars and analytics charts will reset to 0h."}
           </p>
 

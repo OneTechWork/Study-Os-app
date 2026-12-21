@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServerRequestTimeZone } from "@/lib/timezone-server";
-import { getDateKeyInTimeZone, resolveSafeTimeZone } from "@/lib/date-utils";
+import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
+import { getDateKeyInTimeZone, getZonedDateParts } from "@/lib/date-utils";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
 import {
+  fetchAllPaged,
   fetchByIdChunks,
   matchStudentSubjectMap,
   resolveTargetStudentIds,
@@ -183,21 +184,26 @@ export async function createHomeworkBroadcastAction(input: {
     last_completed_date: null,
   }));
 
-  const { data: insertedTasks, error: tasksError } = await ctx.admin
-    .from("tasks")
-    .insert(taskPayloads)
-    .select("id, user_id");
+  const insertedTasks: Array<{ id: string; user_id: string }> = [];
+  for (let i = 0; i < taskPayloads.length; i += 200) {
+    const chunk = taskPayloads.slice(i, i + 200);
+    const { data: chunkInserted, error: tasksError } = await ctx.admin
+      .from("tasks")
+      .insert(chunk)
+      .select("id, user_id");
 
-  if (tasksError || !insertedTasks) {
-    await ctx.admin
-      .from("institute_broadcasts")
-      .delete()
-      .eq("id", broadcast.id);
+    if (tasksError || !chunkInserted) {
+      await ctx.admin
+        .from("institute_broadcasts")
+        .delete()
+        .eq("id", broadcast.id);
 
-    return {
-      success: false,
-      error: tasksError?.message ?? "Unable to push tasks to student accounts.",
-    };
+      return {
+        success: false,
+        error: tasksError?.message ?? "Unable to push tasks to student accounts.",
+      };
+    }
+    insertedTasks.push(...chunkInserted);
   }
 
   const linkRows = insertedTasks.map((t) => ({
@@ -208,20 +214,23 @@ export async function createHomeworkBroadcastAction(input: {
     readiness_percent: 0,
   }));
 
-  const { error: linksError } = await ctx.admin
-    .from("broadcast_student_links")
-    .insert(linkRows);
+  for (let i = 0; i < linkRows.length; i += 200) {
+    const chunk = linkRows.slice(i, i + 200);
+    const { error: linksError } = await ctx.admin
+      .from("broadcast_student_links")
+      .insert(chunk);
 
-  if (linksError) {
-    await ctx.admin
-      .from("institute_broadcasts")
-      .delete()
-      .eq("id", broadcast.id);
+    if (linksError) {
+      await ctx.admin
+        .from("institute_broadcasts")
+        .delete()
+        .eq("id", broadcast.id);
 
-    return {
-      success: false,
-      error: linksError.message,
-    };
+      return {
+        success: false,
+        error: linksError.message,
+      };
+    }
   }
 
   const notifTitle =
@@ -231,15 +240,18 @@ export async function createHomeworkBroadcastAction(input: {
       ? `${ctx.institute.name} • ${subjectName} auto-resetting routine added.`
       : `${ctx.institute.name} • ${subjectName}${cleanDueDate ? ` • Due ${cleanDueDate}` : ""}`;
 
-  await ctx.admin.from("user_notifications").insert(
-    targetStudentIds.map((studentId) => ({
-      user_id: studentId,
-      title: notifTitle,
-      body: notifBody,
-      category: "homework",
-      url: "/tasks",
-    })),
-  );
+  for (let i = 0; i < targetStudentIds.length; i += 200) {
+    const chunk = targetStudentIds.slice(i, i + 200);
+    await ctx.admin.from("user_notifications").insert(
+      chunk.map((studentId) => ({
+        user_id: studentId,
+        title: notifTitle,
+        body: notifBody,
+        category: "homework",
+        url: "/tasks",
+      })),
+    );
+  }
 
   await sendInstitutePushToStudents(ctx.admin, targetStudentIds, {
     title: notifTitle,
@@ -279,7 +291,7 @@ export async function remindPendingHomeworkAction(
 
   const { data: broadcast } = await ctx.admin
     .from("institute_broadcasts")
-    .select("id, type, title, subject_name, due_date")
+    .select("id, type, title, subject_name, due_date, repeat_days")
     .eq("id", cleanId)
     .eq("institute_id", ctx.institute.id)
     .maybeSingle();
@@ -288,28 +300,34 @@ export async function remindPendingHomeworkAction(
     return { success: false, error: "Homework broadcast not found." };
   }
 
-  const [{ data: activeLinks }, { data: linkRows }, reqTz, { data: teacherProf }] =
-    await Promise.all([
+  const [activeLinks, linkRows, { data: teacherProf }] = await Promise.all([
+    fetchAllPaged<{ student_id: string }>((from, to) =>
       ctx.admin
         .from("institute_students")
         .select("student_id")
         .eq("institute_id", ctx.institute.id)
-        .eq("status", "active"),
+        .eq("status", "active")
+        .range(from, to),
+    ),
+    fetchAllPaged<{
+      student_id: string;
+      linked_task_id: string | null;
+      status: string;
+    }>((from, to) =>
       ctx.admin
         .from("broadcast_student_links")
         .select("student_id, linked_task_id, status")
-        .eq("broadcast_id", broadcast.id),
-      getServerRequestTimeZone().catch(() => "UTC"),
-      ctx.admin
-        .from("profiles")
-        .select("timezone")
-        .eq("id", ctx.user.id)
-        .maybeSingle(),
-    ]);
+        .eq("broadcast_id", broadcast.id)
+        .range(from, to),
+    ),
+    ctx.admin
+      .from("profiles")
+      .select("timezone")
+      .eq("id", ctx.user.id)
+      .maybeSingle(),
+  ]);
 
-  const activeSet = new Set(
-    (activeLinks ?? []).map((s) => String(s.student_id)),
-  );
+  const activeSet = new Set(activeLinks.map((s) => String(s.student_id)));
   const optionalFilterSet =
     options?.targetStudentIds && options.targetStudentIds.length > 0
       ? new Set(
@@ -319,10 +337,25 @@ export async function remindPendingHomeworkAction(
         )
       : null;
 
-  const safeTz = resolveSafeTimeZone(teacherProf?.timezone ?? reqTz);
-  const todayKey = getDateKeyInTimeZone(new Date(), safeTz);
+  const safeTz = await getInstituteRequestTimeZone(teacherProf?.timezone);
+  const nowParts = getZonedDateParts(new Date(), safeTz);
+  const todayKey = nowParts.dateKey;
+  const todayMondayIdx = nowParts.mondayIndex;
 
-  const activeBroadcastLinks = (linkRows ?? []).filter((l) => {
+  if (broadcast.type === "routine") {
+    const routineDays =
+      Array.isArray(broadcast.repeat_days) && broadcast.repeat_days.length > 0
+        ? sanitizeDaysArray(broadcast.repeat_days, [])
+        : [0, 1, 2, 3, 4, 5, 6];
+    if (!routineDays.includes(todayMondayIdx)) {
+      return {
+        success: true,
+        message: "This daily routine is not scheduled for today.",
+      };
+    }
+  }
+
+  const activeBroadcastLinks = linkRows.filter((l) => {
     const sid = String(l.student_id);
     if (!activeSet.has(sid)) return false;
     if (optionalFilterSet && !optionalFilterSet.has(sid)) return false;
@@ -589,21 +622,26 @@ export async function createTestBroadcastAction(input: {
     readiness_percent: 0,
   }));
 
-  const { data: insertedExams, error: examsError } = await ctx.admin
-    .from("exams")
-    .insert(examPayloads)
-    .select("id, user_id");
+  const insertedExams: Array<{ id: string; user_id: string }> = [];
+  for (let i = 0; i < examPayloads.length; i += 200) {
+    const chunk = examPayloads.slice(i, i + 200);
+    const { data: chunkInserted, error: examsError } = await ctx.admin
+      .from("exams")
+      .insert(chunk)
+      .select("id, user_id");
 
-  if (examsError || !insertedExams) {
-    await ctx.admin
-      .from("institute_broadcasts")
-      .delete()
-      .eq("id", broadcast.id);
+    if (examsError || !chunkInserted) {
+      await ctx.admin
+        .from("institute_broadcasts")
+        .delete()
+        .eq("id", broadcast.id);
 
-    return {
-      success: false,
-      error: examsError?.message ?? "Unable to push test to student accounts.",
-    };
+      return {
+        success: false,
+        error: examsError?.message ?? "Unable to push test to student accounts.",
+      };
+    }
+    insertedExams.push(...chunkInserted);
   }
 
   const linkRows = insertedExams.map((e) => ({
@@ -614,31 +652,37 @@ export async function createTestBroadcastAction(input: {
     readiness_percent: 0,
   }));
 
-  const { error: linksError } = await ctx.admin
-    .from("broadcast_student_links")
-    .insert(linkRows);
+  for (let i = 0; i < linkRows.length; i += 200) {
+    const chunk = linkRows.slice(i, i + 200);
+    const { error: linksError } = await ctx.admin
+      .from("broadcast_student_links")
+      .insert(chunk);
 
-  if (linksError) {
-    await ctx.admin
-      .from("institute_broadcasts")
-      .delete()
-      .eq("id", broadcast.id);
+    if (linksError) {
+      await ctx.admin
+        .from("institute_broadcasts")
+        .delete()
+        .eq("id", broadcast.id);
 
-    return { success: false, error: linksError.message };
+      return { success: false, error: linksError.message };
+    }
   }
 
   const notifTitle = `New Coaching Test: ${title}`;
   const notifBody = `${ctx.institute.name} • ${subjectName} on ${examDate}${rawTime ? ` at ${rawTime}` : ""}${room ? ` • ${room}` : ""}`;
 
-  await ctx.admin.from("user_notifications").insert(
-    targetStudentIds.map((studentId) => ({
-      user_id: studentId,
-      title: notifTitle,
-      body: notifBody,
-      category: "exam",
-      url: "/exams",
-    })),
-  );
+  for (let i = 0; i < targetStudentIds.length; i += 200) {
+    const chunk = targetStudentIds.slice(i, i + 200);
+    await ctx.admin.from("user_notifications").insert(
+      chunk.map((studentId) => ({
+        user_id: studentId,
+        title: notifTitle,
+        body: notifBody,
+        category: "exam",
+        url: "/exams",
+      })),
+    );
+  }
 
   await sendInstitutePushToStudents(ctx.admin, targetStudentIds, {
     title: notifTitle,
@@ -685,26 +729,40 @@ export async function nudgeLowReadinessStudentsAction(
     return { success: false, error: "Coaching test broadcast not found." };
   }
 
-  const [{ data: activeLinks }, { data: links }, { data: liveExams }] =
-    await Promise.all([
+  const [activeLinks, links, liveExams] = await Promise.all([
+    fetchAllPaged<{ student_id: string }>((from, to) =>
       ctx.admin
         .from("institute_students")
         .select("student_id")
         .eq("institute_id", ctx.institute.id)
-        .eq("status", "active"),
+        .eq("status", "active")
+        .range(from, to),
+    ),
+    fetchAllPaged<{
+      student_id: string;
+      linked_exam_id: string | null;
+      readiness_percent: number | null;
+    }>((from, to) =>
       ctx.admin
         .from("broadcast_student_links")
         .select("student_id, linked_exam_id, readiness_percent")
-        .eq("broadcast_id", broadcast.id),
+        .eq("broadcast_id", broadcast.id)
+        .range(from, to),
+    ),
+    fetchAllPaged<{
+      id: string;
+      user_id: string;
+      readiness_percent: number | null;
+    }>((from, to) =>
       ctx.admin
         .from("exams")
         .select("id, user_id, readiness_percent")
-        .eq("broadcast_id", broadcast.id),
-    ]);
+        .eq("broadcast_id", broadcast.id)
+        .range(from, to),
+    ),
+  ]);
 
-  const activeSet = new Set(
-    (activeLinks ?? []).map((s) => String(s.student_id)),
-  );
+  const activeSet = new Set(activeLinks.map((s) => String(s.student_id)));
   const optionalFilterSet =
     options?.targetStudentIds && options.targetStudentIds.length > 0
       ? new Set(
@@ -715,12 +773,12 @@ export async function nudgeLowReadinessStudentsAction(
       : null;
 
   const examReadinessByExamId = new Map(
-    (liveExams ?? []).map((e) => [String(e.id), Number(e.readiness_percent)]),
+    liveExams.map((e) => [String(e.id), Number(e.readiness_percent)]),
   );
 
   const lowReadinessStudentIds = Array.from(
     new Set(
-      (links ?? [])
+      links
         .filter((l) => {
           const sid = String(l.student_id);
           if (!activeSet.has(sid)) return false;

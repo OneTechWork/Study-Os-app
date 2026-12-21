@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
 import {
+  fetchAllPaged,
   removeBatchTimetableForStudents,
   syncBatchTimetableToStudent,
 } from "@/lib/institute/sync-helpers";
@@ -164,15 +165,16 @@ export async function sendBulkStudentPushAction(input: {
     return { success: false, error: "No target students selected." };
   }
 
-  const { data: activeRows } = await admin
-    .from("institute_students")
-    .select("student_id")
-    .eq("institute_id", institute.id)
-    .eq("status", "active");
-
-  const activeSet = new Set(
-    (activeRows ?? []).map((r) => String(r.student_id)),
+  const activeRows = await fetchAllPaged<{ student_id: string }>((from, to) =>
+    admin
+      .from("institute_students")
+      .select("student_id")
+      .eq("institute_id", institute.id)
+      .eq("status", "active")
+      .range(from, to),
   );
+
+  const activeSet = new Set(activeRows.map((r) => String(r.student_id)));
   const validTargetIds = requestedIds.filter((id) => activeSet.has(id));
 
   if (validTargetIds.length === 0) {

@@ -59,16 +59,37 @@ export async function joinInstituteByCodeAction(input: {
     };
   }
 
+  const { data: existingLink, error: existingCheckErr } = await admin
+    .from("institute_students")
+    .select("id, status, roll_no, joined_at")
+    .eq("institute_id", institute.id)
+    .eq("student_id", user.id)
+    .maybeSingle();
+
+  if (existingCheckErr) {
+    return { success: false, error: existingCheckErr.message };
+  }
+
+  if (existingLink?.status === "removed") {
+    return {
+      success: false,
+      error:
+        "You were removed from this institute. Please ask your teacher to reconnect you.",
+    };
+  }
+
+  const wasAlreadyActive = existingLink?.status === "active";
   const cleanRoll = input.rollNo?.trim().slice(0, 40) || null;
+  const resolvedRoll = cleanRoll ?? existingLink?.roll_no ?? null;
 
   const { error: upsertError } = await admin.from("institute_students").upsert(
     {
       institute_id: institute.id,
       student_id: user.id,
-      roll_no: cleanRoll,
+      roll_no: resolvedRoll,
       status: "active",
       connected_via: "invite_link",
-      joined_at: new Date().toISOString(),
+      joined_at: existingLink?.joined_at ?? new Date().toISOString(),
     },
     { onConflict: "institute_id,student_id" },
   );
@@ -101,34 +122,36 @@ export async function joinInstituteByCodeAction(input: {
     }
   }
 
-  const { data: studentProfile } = await admin
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
+  if (!wasAlreadyActive) {
+    const { data: studentProfile } = await admin
+      .from("profiles")
+      .select("full_name")
+      .eq("id", user.id)
+      .maybeSingle();
 
-  const studentName =
-    studentProfile?.full_name?.trim() ||
-    (typeof user.user_metadata?.full_name === "string" &&
-    user.user_metadata.full_name.trim()
-      ? user.user_metadata.full_name.trim()
-      : (user.email?.split("@")[0] ?? "A student"));
+    const studentName =
+      studentProfile?.full_name?.trim() ||
+      (typeof user.user_metadata?.full_name === "string" &&
+      user.user_metadata.full_name.trim()
+        ? user.user_metadata.full_name.trim()
+        : (user.email?.split("@")[0] ?? "A student"));
 
-  await Promise.all([
-    admin.from("user_notifications").insert({
-      user_id: institute.owner_id,
-      title: "New Student Joined",
-      body: `${studentName} joined ${institute.name} via invite link`,
-      category: "institute",
-      url: `/institute/students/${user.id}`,
-    }),
-    sendInstitutePushToStudents(admin, [institute.owner_id], {
-      title: `New Student Joined: ${studentName}`,
-      body: `${studentName} connected to ${institute.name} via your invite link.`,
-      url: `/institute/students/${user.id}`,
-      tag: `institute-join-${institute.id}-${user.id}`,
-    }),
-  ]);
+    await Promise.all([
+      admin.from("user_notifications").insert({
+        user_id: institute.owner_id,
+        title: "New Student Joined",
+        body: `${studentName} joined ${institute.name} via invite link`,
+        category: "institute",
+        url: `/institute/students/${user.id}`,
+      }),
+      sendInstitutePushToStudents(admin, [institute.owner_id], {
+        title: `New Student Joined: ${studentName}`,
+        body: `${studentName} connected to ${institute.name} via your invite link.`,
+        url: `/institute/students/${user.id}`,
+        tag: `institute-join-${institute.id}-${user.id}`,
+      }),
+    ]);
+  }
 
   revalidatePath("/settings");
   revalidatePath("/timetable");

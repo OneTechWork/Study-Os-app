@@ -131,7 +131,7 @@ export async function completeInstituteRegistrationAction(
 
     // Retry if `subjects` column in DB expects text instead of text[]
     if (insertErr) {
-      await db.from("institutes").insert({
+      const { error: retryErr } = await db.from("institutes").insert({
         owner_id: user.id,
         name: resolvedInstituteName,
         join_code: finalJoinCode,
@@ -139,6 +139,20 @@ export async function completeInstituteRegistrationAction(
         city: resolvedCity,
         subjects: subjectsArr.join(", ") || null,
       });
+
+      if (retryErr) {
+        console.error(
+          "[auth-role] Failed creating institute record:",
+          retryErr.message,
+        );
+        return {
+          success: false,
+          isInstituteOwner: false,
+          redirectTo: "/login",
+          error:
+            "Unable to initialize your coaching institute profile. Please try again.",
+        };
+      }
     }
   }
 
@@ -249,17 +263,31 @@ export async function cleanupUnverifiedSignupAction(
   email: string,
 ): Promise<void> {
   const cleanEmail = email.trim().toLowerCase();
-  if (!cleanEmail) return;
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return;
 
   const admin = tryCreateAdminClient();
   if (!admin) return;
 
-  const { data: unverifiedUserId } = await admin.rpc(
+  const { data: unverifiedUserId, error: rpcError } = await admin.rpc(
     "get_unverified_auth_user_id",
     { p_email: cleanEmail },
   );
 
-  if (typeof unverifiedUserId === "string" && unverifiedUserId.length > 0) {
+  if (rpcError || typeof unverifiedUserId !== "string" || !unverifiedUserId) {
+    return;
+  }
+
+  // Strictly verify account has never confirmed email or signed in before deleting
+  const { data: userLookup } = await admin.auth.admin
+    .getUserById(unverifiedUserId)
+    .catch(() => ({ data: null }));
+
+  const targetUser = userLookup?.user;
+  if (
+    targetUser &&
+    !targetUser.email_confirmed_at &&
+    !targetUser.last_sign_in_at
+  ) {
     await admin.auth.admin.deleteUser(unverifiedUserId);
   }
 }

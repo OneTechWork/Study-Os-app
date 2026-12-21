@@ -16,6 +16,7 @@ import {
   isTaskScheduledOnDay,
 } from "@/lib/constants/tasks";
 import { syncSmartRemindersForUser } from "@/lib/push/sync-reminders";
+import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 import { AppShell } from "@/components/layout/app-shell";
 import type {
   WorkspaceUser,
@@ -149,6 +150,11 @@ async function AuthenticatedWorkspace({
 
   if (error || !user) {
     redirect("/login");
+  }
+
+  const roleInfo = await resolveAndSyncUserRole(user, supabase);
+  if (roleInfo.isInstituteOwner) {
+    redirect("/institute/dashboard");
   }
 
   const canDeferWithAdmin = hasAdminClientConfig();

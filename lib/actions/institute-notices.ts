@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getInstituteOverviewData } from "@/lib/queries/institute";
 import { sendInstitutePushToStudents } from "@/lib/push/institute-push";
 import {
+  fetchByIdChunks,
   resolveTargetStudentIds,
   type BroadcastTargetMode,
 } from "@/lib/institute/sync-helpers";
@@ -77,17 +78,24 @@ export async function getInstituteNoticesData(): Promise<InstituteNoticesData | 
 
   const noticeRows = noticesRes.data ?? [];
   const noticeIds = noticeRows.map((n) => String(n.id));
+  const activeStudentSet = new Set(
+    overview.students.map((s) => s.studentId),
+  );
 
-  const linksRes =
-    noticeIds.length > 0
-      ? await admin
-          .from("broadcast_student_links")
-          .select("broadcast_id, student_id")
-          .in("broadcast_id", noticeIds)
-      : { data: [] };
+  const linkRows = await fetchByIdChunks<{
+    broadcast_id: string;
+    student_id: string;
+  }>(noticeIds, (chunk, from, to) =>
+    admin
+      .from("broadcast_student_links")
+      .select("broadcast_id, student_id")
+      .in("broadcast_id", chunk)
+      .range(from, to),
+  );
 
   const countByNoticeId = new Map<string, number>();
-  for (const l of linksRes.data ?? []) {
+  for (const l of linkRows) {
+    if (!activeStudentSet.has(String(l.student_id))) continue;
     const bid = String(l.broadcast_id);
     countByNoticeId.set(bid, (countByNoticeId.get(bid) ?? 0) + 1);
   }
@@ -249,34 +257,40 @@ export async function createNoticeBroadcastAction(input: {
   }
 
   const nowIso = new Date().toISOString();
-  const { error: linksError } = await admin
-    .from("broadcast_student_links")
-    .insert(
-      targetIds.map((studentId) => ({
-        broadcast_id: broadcast.id,
-        student_id: studentId,
-        status: "completed",
-        readiness_percent: 100,
-        completed_at: nowIso,
-      })),
-    );
+  const linkPayloads = targetIds.map((studentId) => ({
+    broadcast_id: broadcast.id,
+    student_id: studentId,
+    status: "completed",
+    readiness_percent: 100,
+    completed_at: nowIso,
+  }));
 
-  if (linksError) {
-    await admin.from("institute_broadcasts").delete().eq("id", broadcast.id);
-    return { success: false, error: linksError.message };
+  for (let i = 0; i < linkPayloads.length; i += 200) {
+    const chunk = linkPayloads.slice(i, i + 200);
+    const { error: linksError } = await admin
+      .from("broadcast_student_links")
+      .insert(chunk);
+
+    if (linksError) {
+      await admin.from("institute_broadcasts").delete().eq("id", broadcast.id);
+      return { success: false, error: linksError.message };
+    }
   }
 
   const formattedTitle = `${priority === "high" ? "🚨 " : "📢 "}${institute.name}: ${title}`;
 
-  await admin.from("user_notifications").insert(
-    targetIds.map((studentId) => ({
-      user_id: studentId,
-      title: formattedTitle,
-      body: message,
-      category: "institute",
-      url: "/dashboard",
-    })),
-  );
+  for (let i = 0; i < targetIds.length; i += 200) {
+    const chunk = targetIds.slice(i, i + 200);
+    await admin.from("user_notifications").insert(
+      chunk.map((studentId) => ({
+        user_id: studentId,
+        title: formattedTitle,
+        body: message,
+        category: "institute",
+        url: "/dashboard",
+      })),
+    );
+  }
 
   await sendInstitutePushToStudents(admin, targetIds, {
     title: formattedTitle,

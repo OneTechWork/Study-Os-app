@@ -17,6 +17,8 @@ export interface ProfileRow {
   exam_alert_days?: number | null;
   default_period_minutes?: number | null;
   timezone?: string | null;
+  role?: "student" | "institute";
+  student_sync_key?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -42,6 +44,7 @@ export interface TimetableRow {
   topic: string | null;
   room: string | null;
   batch_id?: string | null;
+  institute_batch_id?: string | null;
   created_at: string;
 }
 
@@ -56,6 +59,8 @@ export interface TaskRow {
   status: TaskStatus;
   repeat_days?: number[] | null;
   last_completed_date?: string | null;
+  broadcast_id?: string | null;
+  institute_name?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -70,6 +75,8 @@ export interface ExamRow {
   room: string | null;
   syllabus_notes: string | null;
   readiness_percent: number;
+  broadcast_id?: string | null;
+  institute_name?: string | null;
   created_at: string;
 }
 
@@ -106,4 +113,77 @@ export interface PushSubscriptionRow {
   timezone: string | null;
   created_at: string;
   updated_at?: string;
+}
+
+export interface InstituteRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  join_code: string;
+  coaching_type: string;
+  city: string | null;
+  subjects: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InstituteBatchRow {
+  id: string;
+  institute_id: string;
+  name: string;
+  subject_name: string;
+  color: SubjectColor;
+  repeat_days: number[];
+  start_time: string;
+  end_time: string;
+  room: string | null;
+  created_at: string;
+}
+
+export interface InstituteStudentRow {
+  id: string;
+  institute_id: string;
+  student_id: string;
+  roll_no: string | null;
+  status: "active" | "pending" | "removed";
+  connected_via: "sync_key" | "invite_link" | "email";
+  joined_at: string;
+}
+
+export interface BatchEnrollmentRow {
+  id: string;
+  batch_id: string;
+  student_id: string;
+  enrolled_at: string;
+}
+
+export interface InstituteBroadcastRow {
+  id: string;
+  institute_id: string;
+  batch_id: string | null;
+  target_mode: "all" | "batch" | "selected";
+  target_student_ids: string[];
+  type: "homework" | "routine" | "test" | "notice";
+  title: string;
+  description: string | null;
+  subject_name: string | null;
+  priority: TaskPriority;
+  due_date: string | null;
+  repeat_days: number[] | null;
+  exam_date: string | null;
+  start_time: string | null;
+  room: string | null;
+  syllabus_chapters: unknown;
+  created_at: string;
+}
+
+export interface BroadcastStudentLinkRow {
+  id: string;
+  broadcast_id: string;
+  student_id: string;
+  linked_task_id: string | null;
+  linked_exam_id: string | null;
+  status: "pending" | "completed";
+  readiness_percent: number;
+  completed_at: string | null;
 }

@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getServerRequestTimeZone } from "@/lib/timezone-server";
+import { getDateKeyInTimeZone } from "@/lib/date-utils";
 import type { SubjectColor } from "@/types";
 
 export interface ProfileIdentityInput {
@@ -418,7 +420,10 @@ export async function updateStudentPasswordAction(
 }
 
 export async function exportStudyBackupAction(): Promise<ExportBackupResult> {
-  const supabase = await createClient();
+  const [supabase, timeZone] = await Promise.all([
+    createClient(),
+    getServerRequestTimeZone().catch(() => "UTC"),
+  ]);
   const {
     data: { user },
     error: authError,
@@ -431,6 +436,30 @@ export async function exportStudyBackupAction(): Promise<ExportBackupResult> {
     };
   }
 
+  const fetchAllUserTableRows = async (
+    table: "timetable" | "tasks" | "exams" | "study_sessions",
+    orderColumn: string,
+  ) => {
+    const PAGE_SIZE = 1000;
+    const rows: Record<string, unknown>[] = [];
+    for (let page = 0; page < 50; page++) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await supabase
+        .from(table)
+        .select("*")
+        .eq("user_id", user.id)
+        .order(orderColumn, { ascending: true })
+        .range(from, to);
+
+      if (error) return { data: rows, error };
+      const batch = (data ?? []) as Record<string, unknown>[];
+      rows.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    return { data: rows, error: null };
+  };
+
   const [
     profileRes,
     subjectsRes,
@@ -441,10 +470,10 @@ export async function exportStudyBackupAction(): Promise<ExportBackupResult> {
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("subjects").select("*").eq("user_id", user.id),
-    supabase.from("timetable").select("*").eq("user_id", user.id),
-    supabase.from("tasks").select("*").eq("user_id", user.id),
-    supabase.from("exams").select("*").eq("user_id", user.id),
-    supabase.from("study_sessions").select("*").eq("user_id", user.id),
+    fetchAllUserTableRows("timetable", "created_at"),
+    fetchAllUserTableRows("tasks", "created_at"),
+    fetchAllUserTableRows("exams", "created_at"),
+    fetchAllUserTableRows("study_sessions", "started_at"),
   ]);
 
   const payload = {
@@ -459,7 +488,7 @@ export async function exportStudyBackupAction(): Promise<ExportBackupResult> {
     studySessions: sessionsRes.data ?? [],
   };
 
-  const todaySlug = new Date().toISOString().slice(0, 10);
+  const todaySlug = getDateKeyInTimeZone(new Date(), timeZone);
 
   return {
     success: true,
@@ -483,11 +512,13 @@ export async function clearCompletedTasksAction(): Promise<ActionResult> {
     };
   }
 
+  // Never delete coaching-synced tasks (broadcast_id IS NOT NULL) during personal cleanup
   const { error } = await supabase
     .from("tasks")
     .delete()
     .eq("user_id", user.id)
-    .eq("status", "completed");
+    .eq("status", "completed")
+    .is("broadcast_id", null);
 
   if (error) {
     return {
@@ -502,7 +533,7 @@ export async function clearCompletedTasksAction(): Promise<ActionResult> {
 
   return {
     success: true,
-    message: "All completed tasks have been cleared.",
+    message: "All personal completed tasks have been cleared.",
   };
 }
 
@@ -588,6 +619,10 @@ export async function deleteAccountPermanentlyAction(
     await Promise.allSettled([
       adminClient.from("push_subscriptions").delete().eq("user_id", user.id),
       adminClient.from("user_notifications").delete().eq("user_id", user.id),
+      adminClient.from("broadcast_student_links").delete().eq("student_id", user.id),
+      adminClient.from("batch_enrollments").delete().eq("student_id", user.id),
+      adminClient.from("institute_students").delete().eq("student_id", user.id),
+      adminClient.from("institutes").delete().eq("owner_id", user.id),
       adminClient.from("study_sessions").delete().eq("user_id", user.id),
       adminClient.from("exams").delete().eq("user_id", user.id),
       adminClient.from("tasks").delete().eq("user_id", user.id),

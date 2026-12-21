@@ -962,9 +962,9 @@ export async function getInstituteCommandCenterData(): Promise<InstituteCommandC
       };
     });
 
-  // Recent Active Broadcasts (capped to 16 so per-batch filters keep 4+ matches)
+  // Recent Active Broadcasts (capped to 40 so every batch filter preserves recent matches)
   const recentBroadcasts: CommandRecentBroadcastItem[] = broadcastRows
-    .slice(0, 16)
+    .slice(0, 40)
     .map((b) => {
       const bId = String(b.id);
       const bType =

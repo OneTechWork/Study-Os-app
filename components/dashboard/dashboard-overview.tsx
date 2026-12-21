@@ -17,6 +17,7 @@ import {
   Share2,
 } from "lucide-react";
 import { SUBJECT_COLOR_MAP, cn } from "@/lib/utils";
+import { getDayAndMonthLabels } from "@/lib/date-utils";
 import type { WorkspaceAnalyticsData } from "@/lib/queries/analytics";
 import {
   StudyWaveChart,
@@ -40,11 +41,7 @@ function formatMinutesLabel(minutes: number): string {
 }
 
 function formatShortDate(dateStr: string): string {
-  const parsed = new Date(`${dateStr}T00:00:00`);
-  return parsed.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+  return getDayAndMonthLabels(dateStr).fullDateLabel;
 }
 
 function getHeatmapCellStyle(minutes: number): string {

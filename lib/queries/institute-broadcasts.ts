@@ -4,8 +4,11 @@ import { getInstituteRequestTimeZone } from "@/lib/timezone-server";
 import {
   getDateKeyInTimeZone,
   getDaysDifferenceFromKeys,
+  getZonedDateParts,
 } from "@/lib/date-utils";
 import {
+  fetchAllPaged,
+  fetchByIdChunks,
   normalizeSubjectColor,
   parseExamSyllabusPayload,
   sanitizeDaysArray,
@@ -135,7 +138,9 @@ interface InstituteActorRoster {
     name: string;
     subjects: string[];
   };
+  effectiveTz: string;
   todayKey: string;
+  todayMondayIdx: number;
   batches: BroadcastOptionBatch[];
   batchNameMap: Map<string, string>;
   students: BroadcastOptionStudent[];
@@ -161,50 +166,71 @@ async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | nul
 
   if (!instRow) return null;
 
-  const [{ data: teacherProfile }, { data: batchRows }, { data: activeLinks }] =
-    await Promise.all([
-      admin
-        .from("profiles")
-        .select("timezone")
-        .eq("id", user.id)
-        .maybeSingle(),
+  const [{ data: teacherProfile }, batchRows, activeLinks] = await Promise.all([
+    admin
+      .from("profiles")
+      .select("timezone")
+      .eq("id", user.id)
+      .maybeSingle(),
+    fetchAllPaged<{
+      id: string;
+      name: string;
+      subject_name: string;
+      color: string | null;
+    }>((from, to) =>
       admin
         .from("institute_batches")
         .select("id, name, subject_name, color")
         .eq("institute_id", instRow.id)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    ),
+    fetchAllPaged<{ student_id: string; roll_no: string | null }>((from, to) =>
       admin
         .from("institute_students")
         .select("student_id, roll_no")
         .eq("institute_id", instRow.id)
         .eq("status", "active")
-        .order("joined_at", { ascending: false }),
-    ]);
-
-  const safeTz = await getInstituteRequestTimeZone(teacherProfile?.timezone);
-  const todayKey = getDateKeyInTimeZone(new Date(), safeTz);
-
-  const studentIds = (activeLinks ?? []).map((s) => String(s.student_id));
-  const activeStudentSet = new Set(studentIds);
-  const batchIds = (batchRows ?? []).map((b) => String(b.id));
-
-  const [{ data: profileRows }, { data: enrollmentRows }] = await Promise.all([
-    studentIds.length > 0
-      ? admin
-          .from("profiles")
-          .select("id, full_name, class_name, avatar_color")
-          .in("id", studentIds)
-      : Promise.resolve({ data: [] }),
-    batchIds.length > 0
-      ? admin
-          .from("batch_enrollments")
-          .select("batch_id, student_id")
-          .in("batch_id", batchIds)
-      : Promise.resolve({ data: [] }),
+        .order("joined_at", { ascending: false })
+        .range(from, to),
+    ),
   ]);
 
-  const profileMap = new Map((profileRows ?? []).map((p) => [p.id, p]));
-  const students: BroadcastOptionStudent[] = (activeLinks ?? []).map((link) => {
+  const safeTz = await getInstituteRequestTimeZone(teacherProfile?.timezone);
+  const zonedNow = getZonedDateParts(new Date(), safeTz);
+  const todayKey = zonedNow.dateKey;
+  const todayMondayIdx = zonedNow.mondayIndex;
+
+  const studentIds = activeLinks.map((s) => String(s.student_id));
+  const activeStudentSet = new Set(studentIds);
+  const batchIds = batchRows.map((b) => String(b.id));
+
+  const [profileRows, enrollmentRows] = await Promise.all([
+    fetchByIdChunks<{
+      id: string;
+      full_name: string | null;
+      class_name: string | null;
+      avatar_color: string | null;
+    }>(studentIds, (chunk, from, to) =>
+      admin
+        .from("profiles")
+        .select("id, full_name, class_name, avatar_color")
+        .in("id", chunk)
+        .range(from, to),
+    ),
+    fetchByIdChunks<{ batch_id: string; student_id: string }>(
+      batchIds,
+      (chunk, from, to) =>
+        admin
+          .from("batch_enrollments")
+          .select("batch_id, student_id")
+          .in("batch_id", chunk)
+          .range(from, to),
+    ),
+  ]);
+
+  const profileMap = new Map(profileRows.map((p) => [p.id, p]));
+  const students: BroadcastOptionStudent[] = activeLinks.map((link) => {
     const prof = profileMap.get(link.student_id);
     return {
       studentId: String(link.student_id),
@@ -218,7 +244,7 @@ async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | nul
   const studentMap = new Map(students.map((s) => [s.studentId, s]));
 
   const enrolledByBatch = new Map<string, string[]>();
-  for (const en of enrollmentRows ?? []) {
+  for (const en of enrollmentRows) {
     const sid = String(en.student_id);
     if (!activeStudentSet.has(sid)) continue;
     const bid = String(en.batch_id);
@@ -229,7 +255,7 @@ async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | nul
     }
   }
 
-  const batches: BroadcastOptionBatch[] = (batchRows ?? []).map((b) => ({
+  const batches: BroadcastOptionBatch[] = batchRows.map((b) => ({
     id: String(b.id),
     name: b.name,
     subjectName: b.subject_name,
@@ -245,7 +271,9 @@ async function loadInstituteActorAndRoster(): Promise<InstituteActorRoster | nul
       name: instRow.name,
       subjects: Array.isArray(instRow.subjects) ? instRow.subjects : [],
     },
+    effectiveTz: safeTz,
     todayKey,
+    todayMondayIdx,
     batches,
     batchNameMap,
     students,
@@ -318,29 +346,30 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
   if (!roster) return null;
 
   const admin = createAdminClient();
-  const { data: broadcastRows } = await admin
-    .from("institute_broadcasts")
-    .select(
-      "id, batch_id, target_mode, type, title, description, subject_name, priority, due_date, repeat_days, created_at",
-    )
-    .eq("institute_id", roster.institute.id)
-    .in("type", ["homework", "routine"])
-    .order("created_at", { ascending: false });
-
-  const broadcastsList = (broadcastRows ?? []) as RawHomeworkBroadcastRow[];
+  const broadcastsList = await fetchAllPaged<RawHomeworkBroadcastRow>((from, to) =>
+    admin
+      .from("institute_broadcasts")
+      .select(
+        "id, batch_id, target_mode, type, title, description, subject_name, priority, due_date, repeat_days, created_at",
+      )
+      .eq("institute_id", roster.institute.id)
+      .in("type", ["homework", "routine"])
+      .order("created_at", { ascending: false })
+      .range(from, to),
+  );
   const broadcastIds = broadcastsList.map((b) => String(b.id));
 
-  const linkRes =
-    broadcastIds.length > 0
-      ? await admin
-          .from("broadcast_student_links")
-          .select(
-            "id, broadcast_id, student_id, linked_task_id, status, completed_at",
-          )
-          .in("broadcast_id", broadcastIds)
-      : { data: [] as RawHomeworkLinkRow[] };
-
-  const linkRows = (linkRes.data ?? []) as RawHomeworkLinkRow[];
+  const linkRows = await fetchByIdChunks<RawHomeworkLinkRow>(
+    broadcastIds,
+    (chunk, from, to) =>
+      admin
+        .from("broadcast_student_links")
+        .select(
+          "id, broadcast_id, student_id, linked_task_id, status, completed_at",
+        )
+        .in("broadcast_id", chunk)
+        .range(from, to),
+  );
 
   const taskIds = Array.from(
     new Set(
@@ -350,15 +379,15 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
     ),
   );
 
-  const liveTasksRes =
-    taskIds.length > 0
-      ? await admin
-          .from("tasks")
-          .select("id, status, repeat_days, last_completed_date")
-          .in("id", taskIds)
-      : { data: [] as RawLiveTaskRow[] };
-
-  const liveTasks = (liveTasksRes.data ?? []) as RawLiveTaskRow[];
+  const liveTasks = await fetchByIdChunks<RawLiveTaskRow>(
+    taskIds,
+    (chunk, from, to) =>
+      admin
+        .from("tasks")
+        .select("id, status, repeat_days, last_completed_date")
+        .in("id", chunk)
+        .range(from, to),
+  );
   const liveTaskMap = new Map<string, RawLiveTaskRow>(
     liveTasks.map((t) => [String(t.id), t]),
   );
@@ -379,6 +408,14 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
   const broadcasts: HomeworkBroadcastItem[] = broadcastsList.map((b) => {
     const bId = String(b.id);
     const bType = b.type === "routine" ? "routine" : "homework";
+    const parsedRepeatDays =
+      bType === "routine"
+        ? sanitizeDaysArray(b.repeat_days, [0, 1, 2, 3, 4, 5])
+        : null;
+    const isRoutineScheduledToday =
+      bType !== "routine" ||
+      (parsedRepeatDays ?? []).includes(roster.todayMondayIdx);
+
     const targetLinks = linksByBroadcast.get(bId) ?? [];
 
     const completedStudents: BroadcastStudentStatusItem[] = [];
@@ -402,8 +439,10 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
         }
       } else if (bType === "routine" && link.completed_at) {
         isCompleted =
-          getDateKeyInTimeZone(new Date(link.completed_at), "UTC") ===
-          roster.todayKey;
+          getDateKeyInTimeZone(
+            new Date(link.completed_at),
+            roster.effectiveTz,
+          ) === roster.todayKey;
       }
 
       const item: BroadcastStudentStatusItem = {
@@ -417,14 +456,16 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
 
       if (isCompleted) {
         completedStudents.push(item);
-      } else {
+      } else if (isRoutineScheduledToday) {
         pendingStudents.push(item);
       }
     }
 
-    totalTargets += completedStudents.length + pendingStudents.length;
-    totalCompleted += completedStudents.length;
-    totalPending += pendingStudents.length;
+    if (bType !== "routine" || isRoutineScheduledToday) {
+      totalTargets += completedStudents.length + pendingStudents.length;
+      totalCompleted += completedStudents.length;
+      totalPending += pendingStudents.length;
+    }
 
     const rawPriority = String(b.priority || "medium");
     const priority: TaskPriority =
@@ -442,10 +483,7 @@ export async function getInstituteHomeworkData(): Promise<InstituteHomeworkData 
       subjectName: b.subject_name ?? "General",
       priority,
       dueDate: b.due_date ?? null,
-      repeatDays:
-        bType === "routine"
-          ? sanitizeDaysArray(b.repeat_days, [0, 1, 2, 3, 4, 5])
-          : null,
+      repeatDays: parsedRepeatDays,
       targetMode,
       batchId: b.batch_id ?? null,
       batchName: b.batch_id
@@ -505,42 +543,40 @@ export async function getInstituteExamsData(): Promise<InstituteExamsData | null
   if (!roster) return null;
 
   const admin = createAdminClient();
-  const { data: testRows } = await admin
-    .from("institute_broadcasts")
-    .select(
-      "id, batch_id, target_mode, title, subject_name, exam_date, start_time, room, syllabus_chapters, created_at",
-    )
-    .eq("institute_id", roster.institute.id)
-    .eq("type", "test")
-    .order("exam_date", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: false });
-
-  const testList = (testRows ?? []) as RawTestBroadcastRow[];
+  const testList = await fetchAllPaged<RawTestBroadcastRow>((from, to) =>
+    admin
+      .from("institute_broadcasts")
+      .select(
+        "id, batch_id, target_mode, title, subject_name, exam_date, start_time, room, syllabus_chapters, created_at",
+      )
+      .eq("institute_id", roster.institute.id)
+      .eq("type", "test")
+      .order("exam_date", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .range(from, to),
+  );
   const testIds = testList.map((t) => String(t.id));
 
-  const [linksRes, examsRes] =
-    testIds.length > 0
-      ? await Promise.all([
-          admin
-            .from("broadcast_student_links")
-            .select(
-              "id, broadcast_id, student_id, linked_exam_id, readiness_percent",
-            )
-            .in("broadcast_id", testIds),
-          admin
-            .from("exams")
-            .select(
-              "id, user_id, broadcast_id, readiness_percent, syllabus_notes",
-            )
-            .in("broadcast_id", testIds),
-        ])
-      : [
-          { data: [] as RawTestLinkRow[] },
-          { data: [] as RawLiveExamRow[] },
-        ];
-
-  const linkRows = (linksRes.data ?? []) as RawTestLinkRow[];
-  const liveExams = (examsRes.data ?? []) as RawLiveExamRow[];
+  const [linkRows, liveExams] = await Promise.all([
+    fetchByIdChunks<RawTestLinkRow>(testIds, (chunk, from, to) =>
+      admin
+        .from("broadcast_student_links")
+        .select(
+          "id, broadcast_id, student_id, linked_exam_id, readiness_percent",
+        )
+        .in("broadcast_id", chunk)
+        .range(from, to),
+    ),
+    fetchByIdChunks<RawLiveExamRow>(testIds, (chunk, from, to) =>
+      admin
+        .from("exams")
+        .select(
+          "id, user_id, broadcast_id, readiness_percent, syllabus_notes",
+        )
+        .in("broadcast_id", chunk)
+        .range(from, to),
+    ),
+  ]);
 
   const examById = new Map<string, RawLiveExamRow>(
     liveExams.map((e) => [String(e.id), e]),

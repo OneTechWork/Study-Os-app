@@ -138,9 +138,10 @@ export async function updateSession(request: NextRequest) {
           ? requestedRedirect
           : targetHome;
 
+      const parsedTarget = new URL(validRedirect, request.nextUrl.origin);
       const targetUrl = request.nextUrl.clone();
-      targetUrl.pathname = validRedirect;
-      targetUrl.searchParams.delete("redirectTo");
+      targetUrl.pathname = parsedTarget.pathname;
+      targetUrl.search = parsedTarget.search;
       return redirectWithCookies(targetUrl);
     }
 

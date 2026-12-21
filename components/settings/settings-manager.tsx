@@ -28,6 +28,7 @@ import { AccountSecurityTab } from "./account-security-tab";
 
 export interface SettingsManagerProps {
   profile: StudentSettingsData;
+  timeZone?: string;
 }
 
 export interface SettingsMenuItem {
@@ -99,7 +100,7 @@ const VALID_SECTIONS: ReadonlySet<string> = new Set([
   "data",
 ]);
 
-export function SettingsManager({ profile }: SettingsManagerProps) {
+export function SettingsManager({ profile, timeZone }: SettingsManagerProps) {
   const router = useRouter();
 
   const [desktopTab, setDesktopTab] = React.useState<SettingsTabId>("profile");
@@ -207,7 +208,13 @@ export function SettingsManager({ profile }: SettingsManagerProps) {
           <SecurityCredentialsTab profile={profile} onBanner={setBanner} />
         );
       case "data":
-        return <AccountSecurityTab profile={profile} onBanner={setBanner} />;
+        return (
+          <AccountSecurityTab
+            profile={profile}
+            timeZone={timeZone}
+            onBanner={setBanner}
+          />
+        );
     }
   };
 

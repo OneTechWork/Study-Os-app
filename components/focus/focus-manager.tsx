@@ -24,6 +24,12 @@ import {
 import type { Subject, SubjectColor } from "@/types";
 import { cn } from "@/lib/utils";
 import {
+  getDateKeyInTimeZone,
+  getStartOfDayUTCISO,
+  getStartOfWeekInfo,
+  resolveSafeTimeZone,
+} from "@/lib/date-utils";
+import {
   FOCUS_PRESETS,
   type FocusDefaults,
   type FocusPreset,
@@ -42,6 +48,7 @@ export interface FocusManagerProps {
   sessions: StudySessionItem[];
   stats?: FocusSummaryStats;
   focusDefaults?: FocusDefaults;
+  timeZone?: string;
 }
 
 interface PendingAlarmCompletion {
@@ -54,7 +61,8 @@ interface PendingAlarmCompletion {
 
 type PendingModeSwitch =
   | { kind: "preset"; preset: FocusPreset }
-  | { kind: "custom"; minutes: number };
+  | { kind: "custom"; minutes: number }
+  | { kind: "reset" };
 
 interface WakeLockSentinelLike {
   released: boolean;
@@ -85,21 +93,6 @@ function formatDurationMinutes(minutes: number): string {
   const hrs = Math.floor(minutes / 60);
   const rem = minutes % 60;
   return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
-}
-
-function getStartOfTodayMs(): number {
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return now.getTime();
-}
-
-function getStartOfWeekMs(): number {
-  const now = new Date();
-  const day = now.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  now.setHours(0, 0, 0, 0);
-  now.setDate(now.getDate() + diffToMonday);
-  return now.getTime();
 }
 
 function triggerAlarmPulse(
@@ -152,9 +145,11 @@ export function FocusManager({
   sessions,
   stats,
   focusDefaults,
+  timeZone,
 }: FocusManagerProps) {
   const router = useRouter();
   const { showToast } = useToast();
+  const safeTimeZone = resolveSafeTimeZone(timeZone);
 
   const initialFocusMinutes = Math.max(
     5,
@@ -331,19 +326,23 @@ export function FocusManager({
   // Summary Stats (prefer uncapped server totals, fall back to session slice)
   const focusedTodayMinutes = React.useMemo(() => {
     if (stats) return stats.focusedTodayMinutes;
-    const todayStartMs = getStartOfTodayMs();
+    const todayKey = getDateKeyInTimeZone(new Date(), safeTimeZone);
+    const todayStartMs = new Date(
+      getStartOfDayUTCISO(todayKey, safeTimeZone),
+    ).getTime();
     return sessions
       .filter((s) => new Date(s.startedAt).getTime() >= todayStartMs)
       .reduce((sum, s) => sum + s.durationMinutes, 0);
-  }, [stats, sessions]);
+  }, [stats, sessions, safeTimeZone]);
 
   const focusedWeekMinutes = React.useMemo(() => {
     if (stats) return stats.focusedWeekMinutes;
-    const weekStartMs = getStartOfWeekMs();
+    const { weekStartUTCISO } = getStartOfWeekInfo(new Date(), safeTimeZone);
+    const weekStartMs = new Date(weekStartUTCISO).getTime();
     return sessions
       .filter((s) => new Date(s.startedAt).getTime() >= weekStartMs)
       .reduce((sum, s) => sum + s.durationMinutes, 0);
-  }, [stats, sessions]);
+  }, [stats, sessions, safeTimeZone]);
 
   const totalSessionsCount = stats?.totalSessionsCount ?? sessions.length;
 
@@ -786,7 +785,7 @@ export function FocusManager({
     await releaseWakeLockSafe();
   };
 
-  const handleReset = async () => {
+  const performResetImmediate = async () => {
     setIsRunning(false);
     setLockdownActive(false);
     setHasActiveSession(false);
@@ -801,6 +800,25 @@ export function FocusManager({
     setRemainingSeconds(plannedSeconds);
     await releaseWakeLockSafe();
     await exitFullscreenSafe();
+  };
+
+  const handleReset = async () => {
+    const liveRemaining = endTimestampRef.current
+      ? Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000))
+      : remainingSeconds;
+    const liveElapsedMinutes = Math.floor(
+      Math.max(0, plannedSeconds - liveRemaining) / 60,
+    );
+
+    if (sessionStartIsoRef.current !== null && liveElapsedMinutes >= 1) {
+      if (isRunning) {
+        await handlePause();
+      }
+      setPendingModeSwitch({ kind: "reset" });
+      return;
+    }
+
+    await performResetImmediate();
   };
 
   const elapsedSeconds = Math.max(0, plannedSeconds - remainingSeconds);
@@ -1463,10 +1481,12 @@ export function FocusManager({
                   : "bg-slate-400";
                 const startedDate = new Date(session.startedAt);
                 const formattedDate = startedDate.toLocaleDateString("en-US", {
+                  timeZone: safeTimeZone,
                   month: "short",
                   day: "numeric",
                 });
                 const formattedTime = startedDate.toLocaleTimeString("en-US", {
+                  timeZone: safeTimeZone,
                   hour: "2-digit",
                   minute: "2-digit",
                 });
@@ -1823,19 +1843,24 @@ export function FocusManager({
         </form>
       </Modal>
 
-      {/* Confirm Timer Mode Switch When Paused With Active Progress */}
+      {/* Confirm Timer Reset or Mode Switch When Paused With Active Progress */}
       <Modal
         open={Boolean(pendingModeSwitch)}
         onClose={() => {
           if (!isSavingSession) setPendingModeSwitch(null);
         }}
-        title="Paused Focus Progress"
+        title={
+          pendingModeSwitch?.kind === "reset"
+            ? "Reset Active Focus Session?"
+            : "Paused Focus Progress"
+        }
         description={`You already focused for ${elapsedWholeMinutes} minute${elapsedWholeMinutes === 1 ? "" : "s"} in this session.`}
       >
         <div className="space-y-4">
           <p className="text-xs leading-relaxed text-slate-300">
-            Switching timer duration now will reset the current session. Save
-            your logged minutes first or discard and switch?
+            {pendingModeSwitch?.kind === "reset"
+              ? "Resetting now will clear your elapsed focus progress. Would you like to log these minutes first or discard them?"
+              : "Switching timer duration now will reset the current session. Save your logged minutes first or discard and switch?"}
           </p>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
@@ -1851,11 +1876,13 @@ export function FocusManager({
             <button
               type="button"
               disabled={isSavingSession}
-              onClick={() => {
+              onClick={async () => {
                 const target = pendingModeSwitch;
                 setPendingModeSwitch(null);
                 if (!target) return;
-                if (target.kind === "preset") {
+                if (target.kind === "reset") {
+                  await performResetImmediate();
+                } else if (target.kind === "preset") {
                   applyPresetImmediately(target.preset);
                 } else {
                   applyCustomMinutesImmediately(target.minutes);
@@ -1863,7 +1890,9 @@ export function FocusManager({
               }}
               className="inline-flex h-9 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
             >
-              Discard &amp; Switch
+              {pendingModeSwitch?.kind === "reset"
+                ? "Discard & Reset"
+                : "Discard & Switch"}
             </button>
 
             {!isBreakSession && elapsedWholeMinutes >= 1 && (
@@ -1875,7 +1904,9 @@ export function FocusManager({
                   setPendingModeSwitch(null);
                   await handleAbortOrFinishLockdown();
                   if (!target) return;
-                  if (target.kind === "preset") {
+                  if (target.kind === "reset") {
+                    await performResetImmediate();
+                  } else if (target.kind === "preset") {
                     applyPresetImmediately(target.preset);
                   } else {
                     applyCustomMinutesImmediately(target.minutes);
@@ -1885,6 +1916,8 @@ export function FocusManager({
               >
                 {isSavingSession ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : pendingModeSwitch?.kind === "reset" ? (
+                  `Log ${elapsedWholeMinutes}m & Reset`
                 ) : (
                   `Log ${elapsedWholeMinutes}m & Switch`
                 )}

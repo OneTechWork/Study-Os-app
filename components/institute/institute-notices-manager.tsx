@@ -24,6 +24,7 @@ import {
   createNoticeBroadcastAction,
   deleteNoticeBroadcastAction,
   type InstituteNoticesData,
+  type SentNoticeItem,
 } from "@/lib/actions/institute-notices";
 
 const NOTICE_TEMPLATES = [
@@ -81,6 +82,8 @@ export function InstituteNoticesManager({
   );
   const [isSending, setIsSending] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<SentNoticeItem | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   const openModal = () => {
@@ -125,13 +128,14 @@ export function InstituteNoticesManager({
     }
   };
 
-  const handleDeleteNotice = async (id: string) => {
-    if (deletingId) return;
-    setDeletingId(id);
+  const handleConfirmDeleteNotice = async () => {
+    if (!deleteTarget || deletingId) return;
+    setDeletingId(deleteTarget.id);
     try {
-      const res = await deleteNoticeBroadcastAction(id);
+      const res = await deleteNoticeBroadcastAction(deleteTarget.id);
       if (res.success) {
         showToast(res.message ?? "Notice deleted.", "success");
+        setDeleteTarget(null);
         router.refresh();
       } else {
         showToast(res.error ?? "Unable to delete notice.", "error");
@@ -257,14 +261,16 @@ export function InstituteNoticesManager({
 
                         <p className="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
                           <Clock className="h-3 w-3" />
-                          {formatDateTimeLabel(notice.createdAt)}
+                          <span suppressHydrationWarning>
+                            {formatDateTimeLabel(notice.createdAt)}
+                          </span>
                         </p>
                       </div>
 
                       <button
                         type="button"
                         disabled={deletingId === notice.id}
-                        onClick={() => handleDeleteNotice(notice.id)}
+                        onClick={() => setDeleteTarget(notice)}
                         aria-label={`Delete notice ${notice.title}`}
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition-colors hover:border-rose-400/40 hover:text-rose-300 cursor-pointer"
                       >
@@ -487,6 +493,50 @@ export function InstituteNoticesManager({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Notice Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingId) setDeleteTarget(null);
+        }}
+        title="Delete Sent Notice"
+        description="Removes this announcement record from your Coaching Notice History."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <p className="leading-relaxed">
+              Delete notice{" "}
+              <span className="font-bold text-white">
+                {deleteTarget?.title}
+              </span>
+              ? This removes it from your sent notices archive.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-3">
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={() => setDeleteTarget(null)}
+              className="h-9 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={handleConfirmDeleteNotice}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-500/30 disabled:opacity-60 cursor-pointer"
+            >
+              {deletingId && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Delete Notice</span>
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

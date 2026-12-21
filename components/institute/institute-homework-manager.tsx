@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BellRing,
   Calendar,
   CheckCircle2,
@@ -105,6 +106,8 @@ export function InstituteHomeworkManager({
     {},
   );
   const [remindingId, setRemindingId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<HomeworkBroadcastItem | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   // Assign Modal state
@@ -206,13 +209,14 @@ export function InstituteHomeworkManager({
     }
   };
 
-  const handleDelete = async (broadcastId: string) => {
-    if (deletingId) return;
-    setDeletingId(broadcastId);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingId) return;
+    setDeletingId(deleteTarget.id);
     try {
-      const res = await deleteInstituteBroadcastAction(broadcastId);
+      const res = await deleteInstituteBroadcastAction(deleteTarget.id);
       if (res.success) {
         showToast(res.message ?? "Broadcast deleted.", "success");
+        setDeleteTarget(null);
         router.refresh();
       } else {
         showToast(res.error ?? "Failed to delete broadcast.", "error");
@@ -473,7 +477,7 @@ export function InstituteHomeworkManager({
                     <button
                       type="button"
                       disabled={deletingId === broadcast.id}
-                      onClick={() => handleDelete(broadcast.id)}
+                      onClick={() => setDeleteTarget(broadcast)}
                       aria-label={`Delete ${broadcast.title}`}
                       className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 hover:border-rose-400/40 hover:text-rose-300 cursor-pointer"
                     >
@@ -798,6 +802,51 @@ export function InstituteHomeworkManager({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Homework / Routine Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingId) setDeleteTarget(null);
+        }}
+        title="Delete Assignment Broadcast"
+        description="This permanently removes the assignment from all targeted students' StudyOS task lists."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <p className="leading-relaxed">
+              Delete{" "}
+              <span className="font-bold text-white">
+                {deleteTarget?.title}
+              </span>{" "}
+              ? Synced tasks and submission progress for{" "}
+              {deleteTarget?.totalCount ?? 0} student(s) will be removed.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-3">
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={() => setDeleteTarget(null)}
+              className="h-9 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={handleConfirmDelete}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-500/30 disabled:opacity-60 cursor-pointer"
+            >
+              {deletingId && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Delete Broadcast</span>
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

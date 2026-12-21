@@ -19,6 +19,7 @@ export interface PushNotificationInput {
   url?: string;
   dedupeKey?: string;
   tag?: string;
+  targetEndpoint?: string;
   client?: SupabaseClient;
 }
 
@@ -101,12 +102,15 @@ export async function dispatchLockScreenNotification(
       }
 
       if (legacyLookup.data) {
-        return { sentCount: 0, skippedDuplicate: true };
+        notificationId = legacyLookup.data.id;
+        if (!input.targetEndpoint) {
+          return { sentCount: 0, skippedDuplicate: true };
+        }
       }
     } else if (lookupResult.data) {
       notificationId = lookupResult.data.id;
       alreadyPushed = Boolean(lookupResult.data.push_sent_at);
-      if (alreadyPushed) {
+      if (alreadyPushed && !input.targetEndpoint) {
         return { sentCount: 0, skippedDuplicate: true };
       }
     }
@@ -122,10 +126,16 @@ export async function dispatchLockScreenNotification(
   }> = [];
 
   if (vapidReady) {
-    const { data: subsData, error: subsError } = await supabase
+    let subsQuery = supabase
       .from("push_subscriptions")
       .select("id, endpoint, p256dh, auth")
       .eq("user_id", input.userId);
+
+    if (input.targetEndpoint) {
+      subsQuery = subsQuery.eq("endpoint", input.targetEndpoint);
+    }
+
+    const { data: subsData, error: subsError } = await subsQuery;
 
     if (subsError) {
       console.error(
@@ -153,15 +163,18 @@ export async function dispatchLockScreenNotification(
       .maybeSingle();
 
     if (insertError) {
-      // Unique constraint hit in concurrent execution
+      // Unique constraint hit in concurrent execution or concurrent device subscribe
       if (insertError.code === "23505") {
-        return { sentCount: 0, skippedDuplicate: true };
+        if (!input.targetEndpoint) {
+          return { sentCount: 0, skippedDuplicate: true };
+        }
+      } else {
+        console.error(
+          "[push] Failed inserting user_notifications row:",
+          insertError.message,
+        );
+        return { sentCount: 0, error: insertError.message };
       }
-      console.error(
-        "[push] Failed inserting user_notifications row:",
-        insertError.message,
-      );
-      return { sentCount: 0, error: insertError.message };
     }
 
     notificationId = insertedRow?.id ?? null;

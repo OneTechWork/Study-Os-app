@@ -46,19 +46,38 @@ export async function getUserSubjects(): Promise<Subject[]> {
   }
 
   const { weekStartUTCISO } = getStartOfWeekInfo(new Date(), timeZone);
-  const { data: sessionRows } = await supabase
-    .from("study_sessions")
-    .select("subject_id, duration_minutes")
-    .eq("user_id", user.id)
-    .gte("started_at", weekStartUTCISO);
+  const PAGE_SIZE = 1000;
+  const sessionRows: Array<{
+    subject_id: string | null;
+    duration_minutes: number | null;
+  }> = [];
+
+  for (let page = 0; page < 20; page++) {
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error: sessionsError } = await supabase
+      .from("study_sessions")
+      .select("subject_id, duration_minutes")
+      .eq("user_id", user.id)
+      .gte("started_at", weekStartUTCISO)
+      .order("started_at", { ascending: false })
+      .range(from, to);
+
+    if (sessionsError || !data) break;
+    sessionRows.push(
+      ...(data as Array<{
+        subject_id: string | null;
+        duration_minutes: number | null;
+      }>),
+    );
+    if (data.length < PAGE_SIZE) break;
+  }
 
   const minutesBySubject = new Map<string, number>();
-  if (sessionRows) {
-    for (const row of sessionRows) {
-      if (!row.subject_id) continue;
-      const prev = minutesBySubject.get(row.subject_id) ?? 0;
-      minutesBySubject.set(row.subject_id, prev + (row.duration_minutes ?? 0));
-    }
+  for (const row of sessionRows) {
+    if (!row.subject_id) continue;
+    const prev = minutesBySubject.get(row.subject_id) ?? 0;
+    minutesBySubject.set(row.subject_id, prev + (row.duration_minutes ?? 0));
   }
 
   return (subjectRows as SubjectRow[]).map((row) => {

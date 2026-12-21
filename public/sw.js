@@ -75,25 +75,23 @@ self.addEventListener("notificationclick", (event) => {
           }
         });
 
-        if (reusableClient) {
-          if ("navigate" in reusableClient) {
-            try {
-              const navigated = await reusableClient.navigate(targetUrl);
-              if (navigated && "focus" in navigated) {
-                return navigated.focus();
-              }
-            } catch {
-              // Fall through to openWindow if navigation is disallowed
+        if (reusableClient && "navigate" in reusableClient) {
+          try {
+            const navigated = await reusableClient.navigate(targetUrl);
+            if (navigated && "focus" in navigated) {
+              return navigated.focus();
             }
-          }
-          if ("focus" in reusableClient && !reusableClient.url.includes("/focus")) {
-            return reusableClient.focus();
+          } catch {
+            // Fall through to openWindow so the user lands on the intended targetUrl
           }
         }
 
-        // 3. Open a fresh tab (safe when only a /focus timer tab or no window exists)
+        // 3. Open a fresh tab (safe when only a /focus timer tab exists, no window exists, or navigate() fails)
         if (self.clients.openWindow) {
           return self.clients.openWindow(targetUrl);
+        }
+        if (reusableClient && "focus" in reusableClient) {
+          return reusableClient.focus();
         }
         return undefined;
       }),

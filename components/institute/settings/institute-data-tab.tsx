@@ -220,8 +220,10 @@ export function InstituteDataTab({ data, onBanner }: InstituteDataTabProps) {
         <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <p className="text-xs text-slate-400">
             Institute active since{" "}
-            <span className="text-slate-200">{memberSince}</span> • Protected by
-            PostgreSQL Row-Level Security
+            <span suppressHydrationWarning className="text-slate-200">
+              {memberSince}
+            </span>{" "}
+            • Protected by PostgreSQL Row-Level Security
           </p>
 
           <button

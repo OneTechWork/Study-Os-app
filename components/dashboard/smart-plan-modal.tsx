@@ -18,7 +18,7 @@ import {
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast-provider";
 import { createTaskAction } from "@/lib/actions/tasks";
-import { getDateKeyInTimeZone } from "@/lib/date-utils";
+import { getDateKeyInTimeZone, resolveSafeTimeZone } from "@/lib/date-utils";
 import {
   getMondayIndexFromDateKey,
   isTaskScheduledOnDay,
@@ -58,8 +58,9 @@ const DOT_GLOW: Record<SubjectColor, string> = {
   cyan: "bg-cyan-400 shadow-[0_0_8px_#22d3ee]",
 };
 
-function formatClock(date: Date): string {
+function formatClock(date: Date, timeZone?: string | null): string {
   return date.toLocaleTimeString("en-US", {
+    timeZone: resolveSafeTimeZone(timeZone),
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
@@ -81,6 +82,7 @@ export function SmartPlanModal({ open, onClose, data }: SmartPlanModalProps) {
   const [isSyncingTasks, setIsSyncingTasks] = React.useState(false);
 
   const generatedPlan = React.useMemo<GeneratedStudyBlock[]>(() => {
+    if (!open) return [];
     const totalBudgetMinutes = availableHours * 60;
     const rawCandidates: Array<{
       type: Exclude<PlanBlockType, "break">;
@@ -252,9 +254,9 @@ export function SmartPlanModal({ open, onClose, data }: SmartPlanModalProps) {
       const blockDuration = Math.min(item.durationMinutes, remainingBudget);
       if (blockDuration < 15) break;
 
-      const startStr = formatClock(cursorTime);
+      const startStr = formatClock(cursorTime, data.timeZone);
       const endDate = new Date(cursorTime.getTime() + blockDuration * 60000);
-      const endStr = formatClock(endDate);
+      const endStr = formatClock(endDate, data.timeZone);
 
       blocks.push({
         id: `plan-${guard}-${item.title}`,
@@ -278,7 +280,7 @@ export function SmartPlanModal({ open, onClose, data }: SmartPlanModalProps) {
 
       // Insert a 10m recovery break only if >=15m of study budget stays after break
       if (usedTotalMinutes + 10 + 15 <= totalBudgetMinutes) {
-        const breakStart = formatClock(cursorTime);
+        const breakStart = formatClock(cursorTime, data.timeZone);
         const breakEnd = new Date(cursorTime.getTime() + 10 * 60000);
         blocks.push({
           id: `break-${guard}`,
@@ -288,7 +290,7 @@ export function SmartPlanModal({ open, onClose, data }: SmartPlanModalProps) {
           reasonTag: "10m Reset",
           durationMinutes: 10,
           startTimeLabel: breakStart,
-          endTimeLabel: formatClock(breakEnd),
+          endTimeLabel: formatClock(breakEnd, data.timeZone),
           subjectId: null,
           subjectName: null,
           color: "emerald",
@@ -300,6 +302,7 @@ export function SmartPlanModal({ open, onClose, data }: SmartPlanModalProps) {
 
     return blocks;
   }, [
+    open,
     availableHours,
     data.upcomingExams,
     data.priorityTasks,

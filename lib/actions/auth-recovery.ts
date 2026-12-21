@@ -1,6 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
+import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAndSyncUserRole } from "@/lib/auth/resolve-role";
 
@@ -49,10 +50,30 @@ export async function requestPasswordResetAction(
     headerStore.get("x-forwarded-proto"),
   );
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-    redirectTo: `${origin}/auth/callback?type=recovery&next=/reset-password`,
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return {
+      success: false,
+      error: "Authentication service is not configured.",
+    };
+  }
+
+  // Use implicit flow so recovery links work across browsers and devices
+  const recoveryClient = createSupabaseJsClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      flowType: "implicit",
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
   });
+  const { error } = await recoveryClient.auth.resetPasswordForEmail(
+    trimmedEmail,
+    {
+      redirectTo: `${origin}/reset-password`,
+    },
+  );
 
   if (error) {
     return {

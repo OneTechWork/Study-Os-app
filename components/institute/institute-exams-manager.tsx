@@ -92,6 +92,8 @@ export function InstituteExamsManager({ data }: { data: InstituteExamsData }) {
     {},
   );
   const [nudgingId, setNudgingId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<InstituteTestBroadcastItem | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
   // Schedule Test Modal state
@@ -233,13 +235,14 @@ export function InstituteExamsManager({ data }: { data: InstituteExamsData }) {
     }
   };
 
-  const handleDelete = async (testId: string) => {
-    if (deletingId) return;
-    setDeletingId(testId);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingId) return;
+    setDeletingId(deleteTarget.id);
     try {
-      const res = await deleteInstituteBroadcastAction(testId);
+      const res = await deleteInstituteBroadcastAction(deleteTarget.id);
       if (res.success) {
         showToast(res.message ?? "Coaching test removed.", "success");
+        setDeleteTarget(null);
         router.refresh();
       } else {
         showToast(res.error ?? "Failed to remove test.", "error");
@@ -457,7 +460,7 @@ export function InstituteExamsManager({ data }: { data: InstituteExamsData }) {
                     <button
                       type="button"
                       disabled={deletingId === test.id}
-                      onClick={() => handleDelete(test.id)}
+                      onClick={() => setDeleteTarget(test)}
                       aria-label={`Delete ${test.title}`}
                       className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 hover:border-rose-400/40 hover:text-rose-300 cursor-pointer"
                     >
@@ -814,6 +817,51 @@ export function InstituteExamsManager({ data }: { data: InstituteExamsData }) {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Coaching Test Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingId) setDeleteTarget(null);
+        }}
+        title="Delete Coaching Test"
+        description="This permanently removes the test and its syllabus checklist from all targeted students' Exams."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/30 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <p className="leading-relaxed">
+              Delete{" "}
+              <span className="font-bold text-white">
+                {deleteTarget?.title}
+              </span>
+              ? Synced exam records and student readiness tracking for{" "}
+              {deleteTarget?.totalTargeted ?? 0} student(s) will be removed.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] pt-3">
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={() => setDeleteTarget(null)}
+              className="h-9 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(deletingId)}
+              onClick={handleConfirmDelete}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-4 text-xs font-semibold text-rose-100 hover:bg-rose-500/30 disabled:opacity-60 cursor-pointer"
+            >
+              {deletingId && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Delete Test</span>
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -6,6 +6,8 @@ import type { StudyTask } from "@/lib/constants/tasks";
 type ExtendedTaskRow = TaskRow & {
   repeat_days?: number[] | null;
   last_completed_date?: string | null;
+  broadcast_id?: string | null;
+  institute_name?: string | null;
 };
 
 const VALID_PRIORITIES: ReadonlySet<TaskPriority> = new Set([
@@ -63,7 +65,7 @@ export async function getUserTasks(): Promise<StudyTask[]> {
   const { data: rows, error } = await supabase
     .from("tasks")
     .select(
-      "id, user_id, subject_id, title, description, due_date, priority, status, repeat_days, last_completed_date, created_at, updated_at",
+      "id, user_id, subject_id, title, description, due_date, priority, status, repeat_days, last_completed_date, broadcast_id, institute_name, created_at, updated_at",
     )
     .eq("user_id", user.id)
     .order("status", { ascending: false })
@@ -87,6 +89,8 @@ export async function getUserTasks(): Promise<StudyTask[]> {
       typeof row.last_completed_date === "string"
         ? row.last_completed_date
         : null,
+    broadcastId: row.broadcast_id ?? null,
+    instituteName: row.institute_name ?? null,
     createdAt: row.created_at,
   }));
 }

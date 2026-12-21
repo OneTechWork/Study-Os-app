@@ -42,6 +42,24 @@ export function ProfileSettingsTab({
   );
   const [isSaving, setIsSaving] = React.useState(false);
 
+  React.useEffect(() => {
+    setFullName(profile.fullName);
+    setClassName(profile.className);
+    setSchoolName(profile.schoolName);
+    setStreamOrBoard(profile.streamOrBoard);
+    setAcademicYear(profile.academicYear);
+    setBio(profile.bio);
+    setAvatarColor(profile.avatarColor);
+  }, [
+    profile.fullName,
+    profile.className,
+    profile.schoolName,
+    profile.streamOrBoard,
+    profile.academicYear,
+    profile.bio,
+    profile.avatarColor,
+  ]);
+
   const isDirty =
     fullName !== profile.fullName ||
     className !== profile.className ||

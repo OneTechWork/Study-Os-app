@@ -85,6 +85,16 @@ function validateSubjectInput(input: SubjectMutationInput): {
   };
 }
 
+function revalidateSubjectRoutes() {
+  revalidatePath("/subjects");
+  revalidatePath("/dashboard");
+  revalidatePath("/timetable");
+  revalidatePath("/tasks");
+  revalidatePath("/exams");
+  revalidatePath("/focus");
+  revalidatePath("/analytics");
+}
+
 export async function createSubjectAction(
   input: SubjectMutationInput,
 ): Promise<ActionResult> {
@@ -106,6 +116,22 @@ export async function createSubjectAction(
     };
   }
 
+  const { data: existingSubjects } = await supabase
+    .from("subjects")
+    .select("id, name")
+    .eq("user_id", user.id);
+
+  const normalizedName = validation.sanitized.name.trim().toLowerCase();
+  const hasDuplicate = (existingSubjects ?? []).some(
+    (s) => s.name.trim().toLowerCase() === normalizedName,
+  );
+  if (hasDuplicate) {
+    return {
+      success: false,
+      error: `A subject named "${validation.sanitized.name}" already exists.`,
+    };
+  }
+
   const { error } = await supabase.from("subjects").insert({
     user_id: user.id,
     ...validation.sanitized,
@@ -118,8 +144,7 @@ export async function createSubjectAction(
     };
   }
 
-  revalidatePath("/subjects");
-  revalidatePath("/dashboard");
+  revalidateSubjectRoutes();
   return { success: true };
 }
 
@@ -149,6 +174,22 @@ export async function updateSubjectAction(
     };
   }
 
+  const { data: existingSubjects } = await supabase
+    .from("subjects")
+    .select("id, name")
+    .eq("user_id", user.id);
+
+  const normalizedName = validation.sanitized.name.trim().toLowerCase();
+  const hasDuplicate = (existingSubjects ?? []).some(
+    (s) => s.id !== subjectId && s.name.trim().toLowerCase() === normalizedName,
+  );
+  if (hasDuplicate) {
+    return {
+      success: false,
+      error: `Another subject named "${validation.sanitized.name}" already exists.`,
+    };
+  }
+
   const { error } = await supabase
     .from("subjects")
     .update(validation.sanitized)
@@ -162,9 +203,7 @@ export async function updateSubjectAction(
     };
   }
 
-  revalidatePath("/subjects");
-  revalidatePath("/timetable");
-  revalidatePath("/dashboard");
+  revalidateSubjectRoutes();
   return { success: true };
 }
 
@@ -201,10 +240,6 @@ export async function deleteSubjectAction(
     };
   }
 
-  revalidatePath("/subjects");
-  revalidatePath("/timetable");
-  revalidatePath("/tasks");
-  revalidatePath("/exams");
-  revalidatePath("/dashboard");
+  revalidateSubjectRoutes();
   return { success: true };
 }

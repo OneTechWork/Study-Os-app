@@ -37,21 +37,39 @@ async function executeRemindersCron(request: Request) {
 
   try {
     const admin = createAdminClient();
-    const { data: subscriptions, error } = await admin
-      .from("push_subscriptions")
-      .select("user_id, timezone")
-      .order("updated_at", { ascending: false });
+    const pageSize = 1000;
+    const subscriptions: Array<{
+      user_id: string;
+      timezone: string | null;
+    }> = [];
 
-    if (error) {
-      return NextResponse.json(
-        { error: "Failed to load push subscriptions." },
-        { status: 500 },
-      );
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: pageRows, error } = await admin
+        .from("push_subscriptions")
+        .select("user_id, timezone")
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        return NextResponse.json(
+          { error: "Failed to load push subscriptions." },
+          { status: 500 },
+        );
+      }
+
+      if (pageRows && pageRows.length > 0) {
+        subscriptions.push(...pageRows);
+      }
+
+      if (!pageRows || pageRows.length < pageSize) {
+        break;
+      }
     }
 
     // Deduplicate user IDs while keeping their most recently updated timezone
     const userTimeZoneMap = new Map<string, string | null>();
-    for (const row of subscriptions ?? []) {
+    for (const row of subscriptions) {
       const existing = userTimeZoneMap.get(row.user_id);
       if (existing === undefined || (!existing && row.timezone)) {
         userTimeZoneMap.set(row.user_id, row.timezone ?? null);

@@ -13,6 +13,7 @@ import {
   Loader2,
   LogIn,
   MapPin,
+  ShieldAlert,
   Sparkles,
   UserPlus,
 } from "lucide-react";
@@ -40,6 +41,7 @@ export interface JoinInstituteCardProps {
   batches: PublicBatchOption[];
   isAuthenticated: boolean;
   isAlreadyConnected: boolean;
+  isRemoved?: boolean;
   studentName?: string | null;
 }
 
@@ -48,6 +50,7 @@ export function JoinInstituteCard({
   batches,
   isAuthenticated,
   isAlreadyConnected,
+  isRemoved = false,
   studentName,
 }: JoinInstituteCardProps) {
   const router = useRouter();
@@ -208,13 +211,39 @@ export function JoinInstituteCard({
               </Link>
 
               <Link
-                href={`/register?redirectTo=${encodedRedirect}`}
+                href={`/register?role=student&redirectTo=${encodedRedirect}`}
                 className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-500/15 px-4 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/25"
               >
                 <UserPlus className="h-4 w-4" />
                 <span>Create Student Account</span>
               </Link>
             </div>
+          </div>
+        ) : isRemoved ? (
+          <div className="mt-5 space-y-4">
+            <div className="glass-subcard rounded-2xl border border-rose-400/35 bg-rose-500/10 p-4">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    Access Removed by Institute
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-rose-100/80">
+                    {studentName ? `${studentName}, you ` : "You "}
+                    were removed from {institute.name}. Ask your coaching teacher
+                    to reconnect your StudyOS Sync Key if this was a mistake.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <Link
+              href="/dashboard"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-5 text-xs font-semibold text-white hover:bg-white/[0.1]"
+            >
+              <span>Back to Dashboard</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         ) : isAlreadyConnected || connectedSuccess ? (
           <div className="mt-5 space-y-4">

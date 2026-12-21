@@ -128,6 +128,18 @@ async function AuthenticatedInstitute({
     avatarColor: overview.teacherAvatarColor ?? ("violet" as SubjectColor),
   };
 
+  const broadcastsSearchRows = hasAdminClientConfig()
+    ? (
+        await createAdminClient()
+          .from("institute_broadcasts")
+          .select("id, type, title, subject_name")
+          .eq("institute_id", overview.institute.id)
+          .in("type", ["homework", "routine", "test"])
+          .order("created_at", { ascending: false })
+          .limit(20)
+      ).data ?? []
+    : [];
+
   const searchItems: GlobalSearchItem[] = [
     ...overview.students.map((st) => ({
       id: st.studentId,
@@ -143,6 +155,34 @@ async function AuthenticatedInstitute({
       type: "Batch" as const,
       href: "/institute/batches",
     })),
+    ...broadcastsSearchRows.map((br) => ({
+      id: String(br.id),
+      title: br.title,
+      subtitle: `${br.subject_name || "General"} • ${br.type === "test" ? "Coaching Test" : br.type === "routine" ? "Daily Routine" : "Homework"}`,
+      type: (br.type === "test" ? "Test" : "Task") as GlobalSearchItem["type"],
+      href: br.type === "test" ? "/institute/exams" : "/institute/homework",
+    })),
+    {
+      id: "nav-notices",
+      title: "Notices & Push Hub",
+      subtitle: "Send lock-screen notices & check teacher activity",
+      type: "Task",
+      href: "/institute/notices",
+    },
+    {
+      id: "nav-analytics",
+      title: "Cohort Analytics & Leaderboard",
+      subtitle: "30d focus hours, batch comparison & rankings",
+      type: "Subject",
+      href: "/institute/analytics",
+    },
+    {
+      id: "nav-settings",
+      title: "Institute Settings & Join Code",
+      subtitle: `Code ${overview.institute.joinCode} • Profile & backups`,
+      type: "Subject",
+      href: "/institute/settings",
+    },
   ];
 
   const notifications: WorkspaceNotificationItem[] = (

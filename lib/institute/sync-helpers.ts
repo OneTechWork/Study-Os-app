@@ -167,17 +167,20 @@ export async function removeBatchTimetableForStudents(
 ): Promise<void> {
   if (studentIds.length === 0) return;
 
-  const { error } = await admin
-    .from("timetable")
-    .delete()
-    .in("user_id", studentIds)
-    .eq("institute_batch_id", batchId);
+  for (let i = 0; i < studentIds.length; i += 150) {
+    const chunk = studentIds.slice(i, i + 150);
+    const { error } = await admin
+      .from("timetable")
+      .delete()
+      .in("user_id", chunk)
+      .eq("institute_batch_id", batchId);
 
-  if (error) {
-    console.error(
-      "[institute-sync] Failed deleting removed batch timetable rows:",
-      error.message,
-    );
+    if (error) {
+      console.error(
+        "[institute-sync] Failed deleting removed batch timetable rows:",
+        error.message,
+      );
+    }
   }
 }
 
@@ -270,13 +273,16 @@ export async function resolveTargetStudentIds(
   batchId?: string | null,
   selectedStudentIds?: string[] | null,
 ): Promise<string[]> {
-  const { data: activeLinks, error: activeError } = await admin
-    .from("institute_students")
-    .select("student_id")
-    .eq("institute_id", instituteId)
-    .eq("status", "active");
+  const activeLinks = await fetchAllPaged<{ student_id: string }>((from, to) =>
+    admin
+      .from("institute_students")
+      .select("student_id")
+      .eq("institute_id", instituteId)
+      .eq("status", "active")
+      .range(from, to),
+  );
 
-  if (activeError || !activeLinks || activeLinks.length === 0) {
+  if (activeLinks.length === 0) {
     return [];
   }
 
@@ -299,14 +305,18 @@ export async function resolveTargetStudentIds(
 
     if (!ownedBatch) return [];
 
-    const { data: enrollments } = await admin
-      .from("batch_enrollments")
-      .select("student_id")
-      .eq("batch_id", cleanBatchId);
+    const enrollments = await fetchAllPaged<{ student_id: string }>(
+      (from, to) =>
+        admin
+          .from("batch_enrollments")
+          .select("student_id")
+          .eq("batch_id", cleanBatchId)
+          .range(from, to),
+    );
 
     return Array.from(
       new Set(
-        (enrollments ?? [])
+        enrollments
           .map((e) => String(e.student_id))
           .filter((id) => activeSet.has(id)),
       ),
@@ -339,12 +349,19 @@ export async function matchStudentSubjectMap(
   const target = subjectName.trim().toLowerCase();
   if (!target || studentIds.length === 0) return result;
 
-  const { data: subjectRows } = await admin
-    .from("subjects")
-    .select("id, user_id, name")
-    .in("user_id", studentIds);
+  const subjectRows = await fetchByIdChunks<{
+    id: string;
+    user_id: string;
+    name: string;
+  }>(studentIds, (chunk, from, to) =>
+    admin
+      .from("subjects")
+      .select("id, user_id, name")
+      .in("user_id", chunk)
+      .range(from, to),
+  );
 
-  for (const row of subjectRows ?? []) {
+  for (const row of subjectRows) {
     const uid = String(row.user_id);
     if (result.has(uid)) continue;
     if (

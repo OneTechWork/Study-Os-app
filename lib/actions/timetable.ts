@@ -203,6 +203,28 @@ export async function createTimetablePeriodAction(
     };
   }
 
+  const { data: existingPeriod, error: existingPeriodError } = await supabase
+    .from("timetable")
+    .select("id, institute_batch_id")
+    .eq("id", periodId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingPeriodError || !existingPeriod) {
+    return {
+      success: false,
+      error: "Class period not found in your account.",
+    };
+  }
+
+  if (existingPeriod.institute_batch_id) {
+    return {
+      success: false,
+      error:
+        "This class slot is synced from your coaching batch and is managed by your institute.",
+    };
+  }
+
   const { data: ownedSubject } = await supabase
     .from("subjects")
     .select("id")
@@ -298,6 +320,28 @@ export async function updateTimetablePeriodAction(
     };
   }
 
+  const { data: existingPeriod, error: existingPeriodError } = await supabase
+    .from("timetable")
+    .select("id, institute_batch_id")
+    .eq("id", periodId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingPeriodError || !existingPeriod) {
+    return {
+      success: false,
+      error: "Class period not found in your account.",
+    };
+  }
+
+  if (existingPeriod.institute_batch_id) {
+    return {
+      success: false,
+      error:
+        "This class slot is synced from your coaching batch and is managed by your institute.",
+    };
+  }
+
   const { data: ownedSubject } = await supabase
     .from("subjects")
     .select("id")
@@ -381,6 +425,28 @@ export async function syncTimetableBatchAction(
     };
   }
 
+  const { data: existingPeriod, error: existingPeriodError } = await supabase
+    .from("timetable")
+    .select("id, institute_batch_id")
+    .eq("id", periodId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingPeriodError || !existingPeriod) {
+    return {
+      success: false,
+      error: "Class period not found in your account.",
+    };
+  }
+
+  if (existingPeriod.institute_batch_id) {
+    return {
+      success: false,
+      error:
+        "This class slot is synced from your coaching batch and is managed by your institute.",
+    };
+  }
+
   const { data: ownedSubject } = await supabase
     .from("subjects")
     .select("id")
@@ -417,7 +483,7 @@ export async function syncTimetableBatchAction(
       ? await supabase
           .from("timetable")
           .select(
-            "id, subject_id, day_of_week, start_time, end_time, topic, room, batch_id",
+            "id, subject_id, day_of_week, start_time, end_time, topic, room, batch_id, institute_batch_id",
           )
           .eq("user_id", user.id)
           .in("id", existingIds)
@@ -427,6 +493,18 @@ export async function syncTimetableBatchAction(
     return {
       success: false,
       error: "Unable to load existing batch schedule. Please try again.",
+    };
+  }
+
+  if (
+    (existingRows ?? []).some((row) =>
+      Boolean((row as { institute_batch_id?: string | null }).institute_batch_id),
+    )
+  ) {
+    return {
+      success: false,
+      error:
+        "Coaching batch class slots are managed by your institute and cannot be edited here.",
     };
   }
 
@@ -597,6 +675,27 @@ export async function deleteTimetablePeriodsAction(
     return {
       success: false,
       error: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  const { data: existingRows, error: fetchError } = await supabase
+    .from("timetable")
+    .select("id, institute_batch_id")
+    .in("id", cleanIds)
+    .eq("user_id", user.id);
+
+  if (fetchError) {
+    return {
+      success: false,
+      error: "Unable to verify class period. Please try again.",
+    };
+  }
+
+  if ((existingRows ?? []).some((row) => Boolean(row.institute_batch_id))) {
+    return {
+      success: false,
+      error:
+        "Classes synced from your coaching batch cannot be deleted here. Ask your institute teacher to update batch timings.",
     };
   }
 

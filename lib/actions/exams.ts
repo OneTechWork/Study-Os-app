@@ -202,12 +202,27 @@ export async function updateExamAction(
   }
 
   // Preserve existing chapter checklist if present in current syllabus_notes
-  const { data: existingExam } = await supabase
+  const { data: existingExam, error: existingError } = await supabase
     .from("exams")
-    .select("syllabus_notes")
+    .select("syllabus_notes, broadcast_id")
     .eq("id", examId)
     .eq("user_id", user.id)
     .maybeSingle();
+
+  if (existingError || !existingExam) {
+    return {
+      success: false,
+      error: "Exam not found in your account.",
+    };
+  }
+
+  if (existingExam.broadcast_id) {
+    return {
+      success: false,
+      error:
+        "This test is synced from your coaching institute and cannot be edited. Use the Chapters checklist to update your preparation.",
+    };
+  }
 
   let mergedSyllabusNotes = validation.sanitized.syllabus_notes;
   let mergedReadiness = validation.sanitized.readiness_percent;
@@ -294,6 +309,40 @@ export async function updateExamReadinessAction(
     };
   }
 
+  const { data: existingExam, error: fetchError } = await supabase
+    .from("exams")
+    .select("id, syllabus_notes")
+    .eq("id", examId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (fetchError || !existingExam) {
+    return {
+      success: false,
+      error: "Exam not found in your account.",
+    };
+  }
+
+  if (existingExam.syllabus_notes) {
+    try {
+      const parsed = JSON.parse(existingExam.syllabus_notes);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        Array.isArray(parsed.chapters) &&
+        parsed.chapters.length > 0
+      ) {
+        return {
+          success: false,
+          error:
+            "Readiness is calculated automatically from your syllabus chapters. Open Chapters to update progress.",
+        };
+      }
+    } catch {
+      // Plain text notes allow manual readiness updates
+    }
+  }
+
   const { error } = await supabase
     .from("exams")
     .update({ readiness_percent: clamped })
@@ -366,10 +415,16 @@ export async function updateExamSyllabusChecklistAction(
     };
   }
 
-  const clampedReadiness = Math.max(
-    0,
-    Math.min(100, Math.round(Number(payload.readinessPercent) || 0)),
-  );
+  const clampedReadiness =
+    cleanChapters.length > 0
+      ? Math.round(
+          (cleanChapters.filter((c) => c.done).length / cleanChapters.length) *
+            100,
+        )
+      : Math.max(
+          0,
+          Math.min(100, Math.round(Number(payload.readinessPercent) || 0)),
+        );
 
   const { error } = await supabase
     .from("exams")
@@ -407,6 +462,27 @@ export async function deleteExamAction(examId: string): Promise<ActionResult> {
     return {
       success: false,
       error: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  const { data: existingExam, error: fetchError } = await supabase
+    .from("exams")
+    .select("id, broadcast_id")
+    .eq("id", examId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (fetchError || !existingExam) {
+    return {
+      success: false,
+      error: "Exam not found in your account.",
+    };
+  }
+
+  if (existingExam.broadcast_id) {
+    return {
+      success: false,
+      error: "Tests scheduled by your coaching institute cannot be deleted.",
     };
   }
 

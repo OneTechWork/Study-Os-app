@@ -14,9 +14,12 @@ import {
   Loader2,
   Sparkles,
   Repeat,
+  Building2,
+  Lock,
 } from "lucide-react";
 import type { Subject, SubjectColor } from "@/types";
 import { cn } from "@/lib/utils";
+import { getZonedDateParts, isValidTimeZone } from "@/lib/date-utils";
 import { DAYS_OF_WEEK, type TimetablePeriod } from "@/lib/constants/timetable";
 import {
   createTimetablePeriodAction,
@@ -35,6 +38,8 @@ export interface TimetableManagerProps {
   subjects: Subject[];
   periods: TimetablePeriod[];
   defaultPeriodMinutes?: number;
+  timeZone?: string;
+  initialTodayIndex?: number;
 }
 
 const DOT_GLOW_CLASSES: Record<SubjectColor, string> = {
@@ -54,11 +59,6 @@ const CODE_TEXT_CLASSES: Record<SubjectColor, string> = {
   rose: "text-pink-300",
   cyan: "text-cyan-300",
 };
-
-function getTodayDayIndex(): number {
-  const jsDay = new Date().getDay(); // 0 = Sunday, 1 = Monday ... 6 = Saturday
-  return jsDay === 0 ? 6 : jsDay - 1;
-}
 
 function calculateDurationMinutes(startTime: string, endTime: string): number {
   const [sh, sm] = startTime.split(":").map(Number);
@@ -85,6 +85,9 @@ function getBatchSignature(period: TimetablePeriod): string {
 }
 
 function getPeriodGroupKey(period: TimetablePeriod): string {
+  if (period.instituteBatchId) {
+    return `institute:${period.instituteBatchId}:${getBatchSignature(period)}`;
+  }
   if (period.batchId) {
     return `batch:${period.batchId}`;
   }
@@ -114,10 +117,39 @@ export function TimetableManager({
   subjects,
   periods,
   defaultPeriodMinutes = 60,
+  timeZone,
+  initialTodayIndex,
 }: TimetableManagerProps) {
   const router = useRouter();
   const { showToast } = useToast();
-  const todayIndex = React.useMemo(() => getTodayDayIndex(), []);
+  const effectiveTimeZone = isValidTimeZone(timeZone) ? timeZone : undefined;
+  const [todayIndex, setTodayIndex] = React.useState<number>(
+    () =>
+      initialTodayIndex ??
+      getZonedDateParts(new Date(), effectiveTimeZone).mondayIndex,
+  );
+
+  React.useEffect(() => {
+    const syncToday = () => {
+      const nextIdx = getZonedDateParts(
+        new Date(),
+        effectiveTimeZone,
+      ).mondayIndex;
+      setTodayIndex((prev) => (prev === nextIdx ? prev : nextIdx));
+    };
+
+    syncToday();
+    const timer = window.setInterval(syncToday, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncToday();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [effectiveTimeZone]);
 
   const [selectedDayFilter, setSelectedDayFilter] = React.useState<
     "all" | number
@@ -592,7 +624,7 @@ export function TimetableManager({
                             period.endTime,
                           );
                           const siblings =
-                            batchSiblingsMap.get(getBatchSignature(period)) ??
+                            batchSiblingsMap.get(getPeriodGroupKey(period)) ??
                             [];
                           const isMultiDay = siblings.length > 1;
 
@@ -641,27 +673,43 @@ export function TimetableManager({
                                         )}
                                       </span>
                                     )}
+                                    {period.instituteBatchId && (
+                                      <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                                        <Building2 className="h-2.5 w-2.5 text-violet-300" />
+                                        Institute
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
 
-                                <div className="flex shrink-0 items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEdit(period)}
-                                    aria-label={`Edit ${subject?.name ?? "class"} period`}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white cursor-pointer"
+                                {period.instituteBatchId ? (
+                                  <span
+                                    title="Synced from your coaching institute batch"
+                                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/10 px-2 text-[10px] font-medium text-violet-200/90"
                                   >
-                                    <Pencil className="h-3 w-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeletingPeriod(period)}
-                                    aria-label={`Delete ${subject?.name ?? "class"} period`}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
-                                </div>
+                                    <Lock className="h-3 w-3 text-violet-300" />
+                                    <span>Synced</span>
+                                  </span>
+                                ) : (
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEdit(period)}
+                                      aria-label={`Edit ${subject?.name ?? "class"} period`}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white cursor-pointer"
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeletingPeriod(period)}
+                                      aria-label={`Delete ${subject?.name ?? "class"} period`}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-300 transition-all hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                )}
                               </div>
 
                               {(period.topic ||

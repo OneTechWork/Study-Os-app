@@ -103,6 +103,7 @@ export async function savePushSubscriptionAction(
       await syncSmartRemindersForUser(user.id, {
         client: writerClient,
         timeZone: safeTimezone,
+        targetEndpoint: sub.endpoint,
       }).catch(() => null);
     } catch {
       // Non-fatal: subscription is persisted even if immediate welcome push fails
