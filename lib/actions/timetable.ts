@@ -203,28 +203,6 @@ export async function createTimetablePeriodAction(
     };
   }
 
-  const { data: existingPeriod, error: existingPeriodError } = await supabase
-    .from("timetable")
-    .select("id, institute_batch_id")
-    .eq("id", periodId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (existingPeriodError || !existingPeriod) {
-    return {
-      success: false,
-      error: "Class period not found in your account.",
-    };
-  }
-
-  if (existingPeriod.institute_batch_id) {
-    return {
-      success: false,
-      error:
-        "This class slot is synced from your coaching batch and is managed by your institute.",
-    };
-  }
-
   const { data: ownedSubject } = await supabase
     .from("subjects")
     .select("id")
@@ -425,28 +403,6 @@ export async function syncTimetableBatchAction(
     };
   }
 
-  const { data: existingPeriod, error: existingPeriodError } = await supabase
-    .from("timetable")
-    .select("id, institute_batch_id")
-    .eq("id", periodId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (existingPeriodError || !existingPeriod) {
-    return {
-      success: false,
-      error: "Class period not found in your account.",
-    };
-  }
-
-  if (existingPeriod.institute_batch_id) {
-    return {
-      success: false,
-      error:
-        "This class slot is synced from your coaching batch and is managed by your institute.",
-    };
-  }
-
   const { data: ownedSubject } = await supabase
     .from("subjects")
     .select("id")
@@ -498,7 +454,9 @@ export async function syncTimetableBatchAction(
 
   if (
     (existingRows ?? []).some((row) =>
-      Boolean((row as { institute_batch_id?: string | null }).institute_batch_id),
+      Boolean(
+        (row as { institute_batch_id?: string | null }).institute_batch_id,
+      ),
     )
   ) {
     return {

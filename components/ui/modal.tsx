@@ -11,6 +11,7 @@ export interface ModalProps {
   description?: string;
   children: React.ReactNode;
   className?: string;
+  maxWidthClass?: string;
 }
 
 export function Modal({
@@ -20,6 +21,7 @@ export function Modal({
   description,
   children,
   className,
+  maxWidthClass = "max-w-lg",
 }: ModalProps) {
   const titleId = React.useId();
 
@@ -61,7 +63,8 @@ export function Modal({
       {/* Dialog Panel */}
       <div
         className={cn(
-          "relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-2xl",
+          "relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-2xl",
+          maxWidthClass,
           className,
         )}
       >

@@ -176,28 +176,6 @@ export async function createTaskAction(
     };
   }
 
-  const { data: existingTask, error: existingError } = await supabase
-    .from("tasks")
-    .select("id, broadcast_id")
-    .eq("id", taskId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (existingError || !existingTask) {
-    return {
-      success: false,
-      error: "Task not found in your account.",
-    };
-  }
-
-  if (existingTask.broadcast_id) {
-    return {
-      success: false,
-      error:
-        "This task is synced from your coaching institute and cannot be edited. You can still check it off when completed.",
-    };
-  }
-
   if (validation.sanitized.subject_id) {
     const { data: ownedSubject } = await supabase
       .from("subjects")
