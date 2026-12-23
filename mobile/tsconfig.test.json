@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "outDir": "./.test-build",
+    "rootDir": "./src",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "src/types/index.ts",
+    "src/lib/date-utils.ts",
+    "src/lib/tasks-logic.ts",
+    "src/lib/exams-logic.ts",
+    "src/lib/sessions-logic.ts",
+    "src/lib/analytics-logic.ts",
+    "src/lib/smart-plan-logic.ts",
+    "src/lib/vault-logic.ts",
+    "src/lib/__tests__/domain.test.ts"
+  ]
+}
