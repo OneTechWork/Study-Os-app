@@ -67,9 +67,12 @@
         {
           "icon": "./assets/splash-icon.png",
           "color": "#8B5CF6",
-          "sounds": ["./assets/sounds/focus_alarm.wav"]
+          "sounds": [
+            "./assets/sounds/focus_alarm.wav"
+          ]
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
