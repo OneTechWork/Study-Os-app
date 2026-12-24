@@ -90,4 +90,6 @@ export const DATE_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 export const TIME_24H_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const STUDYOS_WEB_URL = "https://studyos.app";
+export const STUDYOS_WEB_URL =
+  process.env.EXPO_PUBLIC_WEB_URL?.trim().replace(/\/+$/, "") ||
+  "https://study-os-web-app.vercel.app";

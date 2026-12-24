@@ -8,6 +8,7 @@ import { AppHeader, Button, Screen } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { STUDYOS_WEB_URL } from "@/lib/constants";
 import { formatDurationCompact, getDayAndMonthLabels } from "@/lib/date-utils";
 import { colors, radius, spacing } from "@/theme/tokens";
 
@@ -164,7 +165,9 @@ export default function ShareCardScreen() {
             </View>
           </View>
 
-          <Text style={styles.footerText}>studyos.app · Built with One Tech Work</Text>
+          <Text style={styles.footerText}>
+            {STUDYOS_WEB_URL.replace(/^https?:\/\//, "")} · Built with One Tech Work
+          </Text>
         </LinearGradient>
       </ViewShot>
 
