@@ -1,35 +1,74 @@
 import React, { useEffect } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { Redirect } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { Screen } from "@/components/ui";
+import { AuroraBackdrop } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
-import { colors } from "@/theme/tokens";
+import { useMotion } from "@/context/MotionContext";
+import { motionEasing } from "@/theme/motion";
+import { colors, gradients, radius } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export default function BootScreen() {
   const { initializing, session, isInstituteAccount, onboardingCompleted } =
     useAuth();
-  const pulse = useSharedValue(1);
+  const { isReducedMotion } = useMotion();
+
+  const reveal = useSharedValue(isReducedMotion ? 1 : 0);
+  const glow = useSharedValue(0.65);
+  const barX = useSharedValue(-60);
 
   useEffect(() => {
-    pulse.value = withRepeat(
+    if (isReducedMotion) {
+      reveal.value = 1;
+      glow.value = 0.8;
+      return;
+    }
+
+    reveal.value = withTiming(1, {
+      duration: 580,
+      easing: motionEasing.calm,
+    });
+    glow.value = withRepeat(
       withSequence(
-        withTiming(1.06, { duration: 900 }),
-        withTiming(1, { duration: 900 }),
+        withTiming(1, { duration: 1500, easing: motionEasing.smooth }),
+        withTiming(0.55, { duration: 1500, easing: motionEasing.smooth }),
       ),
       -1,
-      true,
+      false,
     );
-  }, [pulse]);
+    barX.value = withRepeat(
+      withTiming(140, { duration: 1150, easing: motionEasing.smooth }),
+      -1,
+      false,
+    );
 
-  const logoStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulse.value }],
+    return () => {
+      cancelAnimation(glow);
+      cancelAnimation(barX);
+    };
+  }, [isReducedMotion, reveal, glow, barX]);
+
+  const emblemStyle = useAnimatedStyle(() => ({
+    opacity: reveal.value,
+    transform: [{ translateY: (1 - reveal.value) * 14 }, { scale: 0.94 + reveal.value * 0.06 }],
+  }));
+
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: glow.value * 0.55,
+    transform: [{ scale: 0.92 + glow.value * 0.14 }],
+  }));
+
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: barX.value }],
   }));
 
   if (!initializing) {
@@ -46,24 +85,49 @@ export default function BootScreen() {
   }
 
   return (
-    <Screen padded>
+    <AuroraBackdrop intensity="auth">
       <View style={styles.center}>
-        <Animated.View style={[styles.logoWrap, logoStyle]}>
-          <Image
-            source={require("../../assets/studyos-icon-3d.webp")}
-            style={styles.logo}
-            resizeMode="contain"
+        <Animated.View style={[styles.halo, haloStyle]}>
+          <LinearGradient
+            colors={["rgba(139, 92, 246, 0.34)", "rgba(103, 232, 249, 0.18)", "transparent"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
           />
         </Animated.View>
-        <Text style={styles.brand}>StudyOS</Text>
-        <Text style={styles.tagline}>Smart Academic Operating System</Text>
-        <ActivityIndicator
-          size="small"
-          color={colors.violetBright}
-          style={styles.spinner}
-        />
+
+        <Animated.View style={[styles.brandWrap, emblemStyle]}>
+          <View style={styles.logoFrame}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={gradients.specularRimStrong}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.topRim}
+            />
+            <Image
+              source={require("../../assets/studyos-icon-3d.webp")}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          </View>
+
+          <Text style={styles.brand}>StudyOS</Text>
+          <Text style={styles.overline}>ACADEMIC OPERATING SYSTEM</Text>
+
+          <View style={styles.loaderTrack}>
+            <Animated.View style={[styles.loaderBar, barStyle]}>
+              <LinearGradient
+                colors={["transparent", colors.violet, colors.cyan, "transparent"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
+          </View>
+        </Animated.View>
       </View>
-    </Screen>
+    </AuroraBackdrop>
   );
 }
 
@@ -72,35 +136,66 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  halo: {
+    position: "absolute",
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    overflow: "hidden",
+  },
+  brandWrap: {
+    alignItems: "center",
     gap: 10,
   },
-  logoWrap: {
-    width: 96,
-    height: 96,
+  logoFrame: {
+    width: 92,
+    height: 92,
     borderRadius: 28,
-    backgroundColor: "rgba(139, 92, 246, 0.14)",
+    backgroundColor: "rgba(15, 22, 42, 0.72)",
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: "rgba(255, 255, 255, 0.14)",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
     marginBottom: 8,
   },
+  topRim: {
+    position: "absolute",
+    top: 0,
+    left: 18,
+    right: 18,
+    height: 1,
+  },
   logo: {
-    width: 72,
-    height: 72,
+    width: 68,
+    height: 68,
   },
   brand: {
+    fontFamily: FONT_FAMILY.extraBold,
     fontSize: 32,
-    fontWeight: "800",
+    lineHeight: 36,
     color: colors.textPrimary,
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
   },
-  tagline: {
-    fontSize: 13,
-    color: colors.textMuted,
-    letterSpacing: 0.2,
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.textSubtle,
+    letterSpacing: 1.8,
   },
-  spinner: {
-    marginTop: 28,
+  loaderTrack: {
+    marginTop: 26,
+    width: 112,
+    height: 2.5,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    overflow: "hidden",
+  },
+  loaderBar: {
+    width: 72,
+    height: "100%",
+    borderRadius: radius.pill,
+    overflow: "hidden",
   },
 });

@@ -1,19 +1,24 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Animated, { ZoomIn } from "react-native-reanimated";
 import { AlertCircle, CheckCircle2, Mail, Send } from "lucide-react-native";
 import {
   AppHeader,
-  Button,
-  GlassCard,
-  Input,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
   Screen,
 } from "@/components/ui";
+import { useMotion } from "@/context/MotionContext";
 import { EMAIL_REGEX } from "@/lib/constants";
 import { createRecoveryClient, isSupabaseConfigured } from "@/lib/supabase";
+import { enterSection, motionEasing } from "@/theme/motion";
 import { colors, radius, spacing } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export default function ForgotPasswordScreen() {
+  const { isReducedMotion } = useMotion();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +48,7 @@ export default function ForgotPasswordScreen() {
         return;
       }
       setSentMessage(
-        `Reset instructions sent to ${clean}. Open the link on this phone to jump straight back into StudyOS, or use the recovery link in your browser.`,
+        `Reset instructions sent to ${clean}. Open the link on this phone to jump straight back into StudyOS.`,
       );
     } catch {
       setError("Network error while sending reset email.");
@@ -53,78 +58,105 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <Screen scroll keyboardAware contentContainerStyle={styles.content}>
-      <AppHeader
-        title="Reset Password"
-        subtitle="Recover access to your student workspace"
-      />
-
-      <GlassCard style={styles.card}>
-        {sentMessage ? (
-          <View style={styles.successBlock}>
-            <View style={styles.successOrb}>
-              <CheckCircle2 size={28} color={colors.emeraldBright} />
+    <Screen
+      scroll
+      keyboardAware
+      auroraIntensity="auth"
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+      header={
+        <AppHeader
+          overline="ACCOUNT RECOVERY"
+          title="Reset Password"
+          subtitle="We'll email you a secure sign-in link"
+        />
+      }
+    >
+      <Animated.View entering={enterSection(0, isReducedMotion)}>
+        <GlassSurface
+          material="frosted"
+          borderRadius={radius.xl}
+          blurIntensity={22}
+          contentStyle={styles.panelInner}
+        >
+          {sentMessage ? (
+            <View style={styles.successBlock}>
+              <Animated.View
+                entering={
+                  isReducedMotion
+                    ? undefined
+                    : ZoomIn.duration(360).easing(motionEasing.calm)
+                }
+                style={styles.successOrb}
+              >
+                <CheckCircle2 size={30} color={colors.emeraldBright} />
+              </Animated.View>
+              <Text style={styles.successTitle}>Check your inbox</Text>
+              <Text style={styles.successBody}>{sentMessage}</Text>
+              <PrimaryButton
+                title="Back to Sign In"
+                pill
+                size="lg"
+                onPress={() => router.replace("/(auth)/login")}
+                fullWidth
+              />
             </View>
-            <Text style={styles.successTitle}>Check your inbox</Text>
-            <Text style={styles.successBody}>{sentMessage}</Text>
-            <Button
-              title="Back to Sign In"
-              onPress={() => router.replace("/(auth)/login")}
-              fullWidth
-            />
-          </View>
-        ) : (
-          <View style={styles.form}>
-            <Text style={styles.desc}>
-              Enter the email linked to your StudyOS student account. We will
-              send a secure recovery link right away.
-            </Text>
-            <Input
-              label="Registered Email"
-              placeholder="you@student.com"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoComplete="email"
-              leftIcon={<Mail size={17} color={colors.textMuted} />}
-            />
-            {error ? (
-              <View style={styles.errorBox}>
-                <AlertCircle size={15} color={colors.roseBright} />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            ) : null}
-            <Button
-              title="Send Reset Link"
-              onPress={handleSend}
-              loading={loading}
-              size="lg"
-              fullWidth
-              icon={<Send size={16} color={colors.textPrimary} />}
-            />
-          </View>
-        )}
-      </GlassCard>
+          ) : (
+            <View style={styles.form}>
+              <Text style={styles.desc}>
+                Enter the email linked to your StudyOS student account. Your
+                progress and coaching sync stay completely untouched.
+              </Text>
+              <GlassInput
+                label="Registered Email"
+                placeholder="you@student.com"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+                leftIcon={<Mail size={17} color={colors.textSubtle} />}
+              />
+              {error ? (
+                <View style={styles.errorBox}>
+                  <AlertCircle size={15} color={colors.roseBright} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              ) : null}
+              <PrimaryButton
+                title="Send Reset Link"
+                onPress={handleSend}
+                loading={loading}
+                size="lg"
+                pill
+                fullWidth
+                icon={<Send size={16} color="#FFFFFF" />}
+              />
+            </View>
+          )}
+        </GlassSurface>
+      </Animated.View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   content: {
-    gap: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxxl,
+    gap: spacing.lg,
   },
-  card: {
+  panelInner: {
     padding: spacing.xl,
   },
   form: {
-    gap: spacing.md,
+    gap: spacing.lg,
   },
   desc: {
-    fontSize: 13,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
     color: colors.textMuted,
-    lineHeight: 19,
+    lineHeight: 20,
   },
   successBlock: {
     alignItems: "center",
@@ -132,26 +164,29 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   successOrb: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
     backgroundColor: colors.emeraldSoft,
     borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.36)",
+    borderColor: "rgba(16, 185, 129, 0.34)",
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: 4,
   },
   successTitle: {
-    fontSize: 18,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 19,
     color: colors.textPrimary,
+    letterSpacing: -0.3,
   },
   successBody: {
-    fontSize: 13,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
     color: colors.textMuted,
     textAlign: "center",
-    lineHeight: 19,
-    marginBottom: 8,
+    lineHeight: 20,
+    marginBottom: 10,
   },
   errorBox: {
     flexDirection: "row",
@@ -159,13 +194,14 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: colors.roseSoft,
     borderWidth: 1,
-    borderColor: "rgba(244, 63, 94, 0.32)",
+    borderColor: "rgba(244, 63, 94, 0.28)",
     borderRadius: radius.sm,
     padding: 10,
   },
   errorText: {
     flex: 1,
-    fontSize: 12,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
     color: colors.roseBright,
   },
 });

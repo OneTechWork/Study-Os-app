@@ -8,9 +8,17 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { motionDuration } from "@/theme/motion";
 import { colors, radius, spacing } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
-interface InputProps extends TextInputProps {
+export interface InputProps extends TextInputProps {
   label?: string;
   error?: string | null;
   hint?: string;
@@ -33,40 +41,63 @@ export function Input({
   ...props
 }: InputProps) {
   const [focused, setFocused] = useState(false);
+  const focusAnim = useSharedValue(0);
+
+  const animatedFieldStyle = useAnimatedStyle(() => {
+    if (error) {
+      return {
+        borderColor: colors.rose,
+        backgroundColor: "rgba(32, 12, 22, 0.72)",
+      };
+    }
+    return {
+      borderColor: interpolateColor(
+        focusAnim.value,
+        [0, 1],
+        [colors.border, colors.borderCyan],
+      ),
+      backgroundColor: interpolateColor(
+        focusAnim.value,
+        [0, 1],
+        [colors.surfaceInput, colors.surfaceInputFocused],
+      ),
+    };
+  });
 
   return (
     <View style={[styles.wrap, containerStyle]}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View
+      {label ? (
+        <Text style={[styles.label, focused && styles.labelFocused]}>
+          {label}
+        </Text>
+      ) : null}
+      <Animated.View
         style={[
           styles.field,
           multiline && styles.fieldMultiline,
-          focused && styles.fieldFocused,
-          Boolean(error) && styles.fieldError,
+          animatedFieldStyle,
         ]}
       >
         {leftIcon ? <View style={styles.leftIcon}>{leftIcon}</View> : null}
         <TextInput
           placeholderTextColor={colors.textSubtle}
-          selectionColor={colors.violetBright}
+          selectionColor={colors.cyan}
           multiline={multiline}
           onFocus={(e) => {
             setFocused(true);
+            focusAnim.value = withTiming(1, { duration: motionDuration.fast });
             onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
+            focusAnim.value = withTiming(0, { duration: motionDuration.fast });
             onBlur?.(e);
           }}
-          style={[
-            styles.input,
-            multiline && styles.inputMultiline,
-            style,
-          ]}
+          style={[styles.input, multiline && styles.inputMultiline, style]}
           {...props}
         />
         {rightSlot ? <View style={styles.rightSlot}>{rightSlot}</View> : null}
-      </View>
+      </Animated.View>
       {error ? (
         <Text style={styles.error}>{error}</Text>
       ) : hint ? (
@@ -76,37 +107,33 @@ export function Input({
   );
 }
 
+export const GlassInput = Input;
+
 const styles = StyleSheet.create({
   wrap: {
-    gap: 6,
+    gap: 7,
   },
   label: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textSecondary,
-    letterSpacing: 0.2,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    letterSpacing: 0.1,
+  },
+  labelFocused: {
+    color: colors.textPrimary,
   },
   field: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceInput,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.md + 2,
   },
   fieldMultiline: {
     minHeight: 96,
     alignItems: "flex-start",
     paddingVertical: spacing.sm,
-  },
-  fieldFocused: {
-    borderColor: colors.borderFocus,
-    backgroundColor: "rgba(13, 21, 48, 0.96)",
-  },
-  fieldError: {
-    borderColor: colors.rose,
   },
   leftIcon: {
     marginRight: 10,
@@ -116,21 +143,23 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    fontFamily: FONT_FAMILY.regular,
     color: colors.textPrimary,
-    fontSize: 14,
-    paddingVertical: 10,
+    fontSize: 14.5,
+    paddingVertical: 11,
   },
   inputMultiline: {
     textAlignVertical: "top",
     minHeight: 78,
   },
   error: {
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 12,
     color: colors.roseBright,
-    fontWeight: "500",
   },
   hint: {
-    fontSize: 11,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
     color: colors.textSubtle,
   },
 });

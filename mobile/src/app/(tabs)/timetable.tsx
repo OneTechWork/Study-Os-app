@@ -4,13 +4,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { router } from "expo-router";
+import Animated from "react-native-reanimated";
 import {
+  AlertTriangle,
   CalendarDays,
   Clock,
   Lock,
@@ -22,15 +23,19 @@ import {
 import {
   Badge,
   BottomSheet,
-  Button,
   Chip,
   ConfirmDialog,
   EmptyState,
-  GlassCard,
-  Input,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
+  SyncBadge,
+  Toggle,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -39,9 +44,16 @@ import {
   updateTimetablePeriods,
 } from "@/lib/api";
 import { DAYS_OF_WEEK } from "@/lib/constants";
-import { formatTime12h, minutesToTimeHHMM, timeToMinutes } from "@/lib/date-utils";
+import {
+  formatTime12h,
+  getZonedDateParts,
+  minutesToTimeHHMM,
+  timeToMinutes,
+} from "@/lib/date-utils";
 import type { TimetablePeriod } from "@/types";
+import { enterSection, haptic } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 function timeStringToDate(hhmm: string): Date {
   const [h, m] = (hhmm || "09:00").split(":").map(Number);
@@ -52,10 +64,12 @@ function timeStringToDate(hhmm: string): Date {
 
 export default function TimetableScreen() {
   const { user, profile } = useAuth();
+  const { isReducedMotion } = useMotion();
   const {
     timetable,
     subjects,
     analytics,
+    timeZone,
     refreshing,
     refreshWorkspace,
   } = useWorkspace();
@@ -83,6 +97,9 @@ export default function TimetableScreen() {
   const [deleteAllBatch, setDeleteAllBatch] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const nowParts = getZonedDateParts(new Date(), timeZone);
+  const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+
   const subjectById = useMemo(
     () => new Map(subjects.map((s) => [s.id, s])),
     [subjects],
@@ -99,20 +116,52 @@ export default function TimetableScreen() {
     return map;
   }, [timetable]);
 
+  // Live instant clash preview inside the Add/Edit sheet
+  const clashWarning = useMemo(() => {
+    const startM = timeToMinutes(startTime);
+    const endM = timeToMinutes(endTime);
+    if (!sheetOpen || endM <= startM || days.length === 0) return null;
+    const ignoredIds = new Set<string>();
+    if (editing) {
+      ignoredIds.add(editing.id);
+      if (applyToBatch && editing.batchId) {
+        for (const p of batchDaysById.get(editing.batchId) ?? []) {
+          ignoredIds.add(p.id);
+        }
+      }
+    }
+    const targetDays = applyToBatch || !editing?.batchId ? days : [days[0]];
+    for (const p of timetable) {
+      if (ignoredIds.has(p.id)) continue;
+      if (!targetDays.includes(p.dayOfWeek)) continue;
+      const ps = p.startTime ? timeToMinutes(p.startTime) : -1;
+      const pe = p.endTime ? timeToMinutes(p.endTime) : -1;
+      if (ps < 0 || pe < 0) continue;
+      if (startM < pe && endM > ps) {
+        const sub = subjectById.get(p.subjectId);
+        return `Overlaps ${sub?.name ?? "class"} on ${DAYS_OF_WEEK[p.dayOfWeek].short} (${formatTime12h(p.startTime)}–${formatTime12h(p.endTime)})`;
+      }
+    }
+    return null;
+  }, [sheetOpen, startTime, endTime, days, editing, applyToBatch, batchDaysById, timetable, subjectById]);
+
   const groupedSections = useMemo(() => {
     const targetDays =
       selectedDay === "all"
         ? DAYS_OF_WEEK.map((d) => d.index)
         : [selectedDay];
     return targetDays
-      .map((dayIdx) => ({
-        dayIdx,
-        dayName: DAYS_OF_WEEK[dayIdx].full,
-        isToday: dayIdx === analytics.todayMondayIdx,
-        slots: timetable
+      .map((dayIdx) => {
+        const slots = timetable
           .filter((p) => p.dayOfWeek === dayIdx)
-          .sort((a, b) => a.startTime.localeCompare(b.startTime)),
-      }))
+          .sort((a, b) => a.startTime.localeCompare(b.startTime));
+        return {
+          dayIdx,
+          dayName: DAYS_OF_WEEK[dayIdx].full,
+          isToday: dayIdx === analytics.todayMondayIdx,
+          slots,
+        };
+      })
       .filter((sec) => selectedDay !== "all" || sec.slots.length > 0);
   }, [timetable, selectedDay, analytics.todayMondayIdx]);
 
@@ -161,8 +210,11 @@ export default function TimetableScreen() {
   };
 
   const toggleDay = (idx: number) => {
+    haptic.tick();
     setDays((prev) =>
-      prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx].sort((a, b) => a - b),
+      prev.includes(idx)
+        ? prev.filter((d) => d !== idx)
+        : [...prev, idx].sort((a, b) => a - b),
     );
   };
 
@@ -212,7 +264,7 @@ export default function TimetableScreen() {
 
       setSheetOpen(false);
       await refreshWorkspace({ silent: true });
-      showToast(editing ? "Class updated!" : "Class added to schedule!", "success");
+      showToast(editing ? "Class updated" : "Class added to schedule", "success");
     } finally {
       setSaving(false);
     }
@@ -233,7 +285,7 @@ export default function TimetableScreen() {
       }
       setDeleteTarget(null);
       await refreshWorkspace({ silent: true });
-      showToast(ids.length > 1 ? `Removed ${ids.length} batch classes.` : "Class removed.", "info");
+      showToast(ids.length > 1 ? `Removed ${ids.length} batch classes` : "Class removed", "info");
     } finally {
       setDeleting(false);
     }
@@ -242,130 +294,178 @@ export default function TimetableScreen() {
   return (
     <Screen
       scroll
+      provideBlurTarget
       refreshing={refreshing}
       onRefresh={() => refreshWorkspace()}
-      bottomInsetSpace={112}
+      bottomInsetSpace={spacing.dockClearance + 12}
       contentContainerStyle={styles.content}
     >
-      <View style={styles.headerRow}>
+      <Animated.View entering={enterSection(0, isReducedMotion)} style={styles.headerRow}>
         <View style={styles.flex1}>
-          <Text style={styles.title}>Weekly Schedule</Text>
+          <Text style={styles.overline}>TIMELINE</Text>
+          <Text style={styles.title}>Schedule</Text>
           <Text style={styles.subtitle}>
-            {timetable.length} total period{timetable.length === 1 ? "" : "s"}
+            {timetable.length} weekly period{timetable.length === 1 ? "" : "s"}
           </Text>
         </View>
-        <Button
+        <PrimaryButton
           title="Add"
+          pill
           size="sm"
-          icon={<Plus size={16} color="#fff" />}
+          icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.4} />}
           onPress={openCreate}
         />
-      </View>
+      </Animated.View>
 
-      {/* Day Selector Strip */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.dayStrip}
-      >
-        <Chip
-          label="All Week"
-          selected={selectedDay === "all"}
-          onPress={() => setSelectedDay("all")}
-        />
-        {DAYS_OF_WEEK.map((d) => {
-          const isToday = d.index === analytics.todayMondayIdx;
-          const active = selectedDay === d.index;
-          return (
-            <Chip
-              key={d.index}
-              label={isToday ? `${d.short} •` : d.short}
-              selected={active}
-              onPress={() => setSelectedDay(d.index)}
-            />
-          );
-        })}
-      </ScrollView>
+      {/* Weekday Selector Strip */}
+      <Animated.View entering={enterSection(1, isReducedMotion)}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.dayStrip}
+        >
+          <Chip
+            label="All Week"
+            selected={selectedDay === "all"}
+            onPress={() => setSelectedDay("all")}
+          />
+          {DAYS_OF_WEEK.map((d) => {
+            const isToday = d.index === analytics.todayMondayIdx;
+            return (
+              <Chip
+                key={d.index}
+                label={d.short}
+                dotColor={isToday ? colors.cyan : undefined}
+                selected={selectedDay === d.index}
+                onPress={() => setSelectedDay(d.index)}
+              />
+            );
+          })}
+        </ScrollView>
+      </Animated.View>
 
-      {/* Schedule List */}
+      {/* Vertical Timeline */}
       {groupedSections.length === 0 ||
       groupedSections.every((sec) => sec.slots.length === 0) ? (
         <EmptyState
           icon={<CalendarDays size={24} color={colors.cyan} />}
           title="No classes scheduled"
-          description="Add recurring classes across multiple weekdays with overlap protection."
+          description="Add recurring lectures across weekdays with instant conflict detection."
           actionLabel="Add Class Period"
           onAction={openCreate}
         />
       ) : (
         <View style={styles.sections}>
-          {groupedSections.map((sec) => (
-            <View key={sec.dayIdx} style={styles.daySection}>
-              <View style={styles.dayHeader}>
-                <Text style={styles.dayTitle}>{sec.dayName}</Text>
-                {sec.isToday ? <Badge label="TODAY" variant="cyan" /> : null}
-              </View>
-              {sec.slots.map((slot) => {
-                const sub = subjectById.get(slot.subjectId);
-                const pal = SUBJECT_PALETTES[sub?.color ?? "violet"];
-                const isCoaching = Boolean(slot.instituteBatchId);
-                return (
-                  <GlassCard key={slot.id} style={styles.slotCard}>
-                    <View
-                      style={[styles.accentBar, { backgroundColor: pal.hex }]}
-                    />
-                    <View style={styles.slotBody}>
-                      <View style={styles.slotTop}>
-                        <Text style={styles.slotTime}>
-                          {formatTime12h(slot.startTime)} –{" "}
-                          {formatTime12h(slot.endTime)}
-                        </Text>
-                        {isCoaching ? (
-                          <Badge
-                            label="Coaching"
-                            variant="cyan"
-                            icon={<Lock size={10} color={colors.cyan} />}
-                          />
-                        ) : slot.batchId ? (
-                          <Badge label="Batch" variant="violet" />
-                        ) : null}
-                      </View>
-                      <Text style={styles.slotSubject} numberOfLines={1}>
-                        {sub?.name ?? "Subject"}
-                      </Text>
-                      {slot.topic ? (
-                        <Text style={styles.slotMeta} numberOfLines={1}>
-                          {slot.topic}
-                        </Text>
-                      ) : null}
-                      {slot.room ? (
-                        <View style={styles.roomRow}>
-                          <MapPin size={12} color={colors.textSubtle} />
-                          <Text style={styles.slotMeta}>{slot.room}</Text>
+          {groupedSections.map((sec) => {
+            let nextShown = false;
+            return (
+              <View key={sec.dayIdx} style={styles.daySection}>
+                <View style={styles.dayHeader}>
+                  <Text style={styles.dayTitle}>{sec.dayName}</Text>
+                  {sec.isToday ? <Badge label="TODAY" variant="cyan" /> : null}
+                </View>
+
+                <View style={styles.timelineWrap}>
+                  {sec.slots.map((slot, idx) => {
+                    const sub = subjectById.get(slot.subjectId);
+                    const pal = SUBJECT_PALETTES[sub?.color ?? "violet"];
+                    const isCoaching = Boolean(slot.instituteBatchId);
+                    const sm = slot.startTime ? timeToMinutes(slot.startTime) : -1;
+                    const em = slot.endTime ? timeToMinutes(slot.endTime) : -1;
+                    const isLive = sec.isToday && sm >= 0 && nowMinutes >= sm && nowMinutes < em;
+                    const isNext = sec.isToday && !isLive && !nextShown && sm > nowMinutes;
+                    if (isNext) nextShown = true;
+
+                    return (
+                      <View key={slot.id} style={styles.timelineRow}>
+                        {/* Left time & rail */}
+                        <View style={styles.timeCol}>
+                          <Text style={[styles.startTimeTxt, isLive && { color: colors.cyan }]}>
+                            {formatTime12h(slot.startTime).replace(" ", "\n")}
+                          </Text>
                         </View>
-                      ) : null}
-                    </View>
-                    {!isCoaching ? (
-                      <View style={styles.actions}>
-                        <Pressable onPress={() => openEdit(slot)} hitSlop={8}>
-                          <Pencil size={16} color={colors.textMuted} />
-                        </Pressable>
-                        <Pressable
-                          onPress={() => {
-                            setDeleteAllBatch(Boolean(slot.batchId));
-                            setDeleteTarget(slot);
-                          }}
-                          hitSlop={8}
+
+                        <View style={styles.railCol}>
+                          <View
+                            style={[
+                              styles.railDot,
+                              { backgroundColor: isLive ? colors.cyan : pal.hex },
+                              isLive && styles.railDotLive,
+                            ]}
+                          />
+                          {idx < sec.slots.length - 1 ? <View style={styles.railLine} /> : null}
+                        </View>
+
+                        <GlassSurface
+                          material={isLive || isNext ? "crystal" : "obsidian"}
+                          borderRadius={radius.lg}
+                          blurIntensity={0}
+                          style={styles.slotOuter}
+                          contentStyle={styles.slotInner}
                         >
-                          <Trash2 size={16} color={colors.roseBright} />
-                        </Pressable>
+                          <View style={styles.slotBody}>
+                            <View style={styles.slotTop}>
+                              <Text style={styles.slotRange}>
+                                {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                              </Text>
+                              {isLive ? (
+                                <Badge label="LIVE" variant="cyan" dotColor={colors.cyan} />
+                              ) : isNext ? (
+                                <Badge label="NEXT" variant="violet" />
+                              ) : null}
+                              {isCoaching ? (
+                                <SyncBadge compact label="Synced" />
+                              ) : slot.batchId ? (
+                                <Badge label="Batch" variant="neutral" />
+                              ) : null}
+                            </View>
+                            <Text style={styles.slotSubject} numberOfLines={1}>
+                              {sub?.name ?? "Subject"}
+                            </Text>
+                            {slot.topic ? (
+                              <Text style={styles.slotMeta} numberOfLines={1}>
+                                {slot.topic}
+                              </Text>
+                            ) : null}
+                            {slot.room ? (
+                              <View style={styles.roomRow}>
+                                <MapPin size={11} color={colors.textSubtle} />
+                                <Text style={styles.slotMeta}>{slot.room}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          {!isCoaching ? (
+                            <View style={styles.actions}>
+                              <Pressable
+                                onPress={() => openEdit(slot)}
+                                hitSlop={8}
+                                accessibilityLabel="Edit class"
+                              >
+                                <Pencil size={15} color={colors.textMuted} />
+                              </Pressable>
+                              <Pressable
+                                onPress={() => {
+                                  setDeleteAllBatch(Boolean(slot.batchId));
+                                  setDeleteTarget(slot);
+                                }}
+                                hitSlop={8}
+                                accessibilityLabel="Delete class"
+                              >
+                                <Trash2 size={15} color={colors.roseBright} />
+                              </Pressable>
+                            </View>
+                          ) : (
+                            <Lock size={13} color={colors.cyan} />
+                          )}
+                        </GlassSurface>
                       </View>
-                    ) : null}
-                  </GlassCard>
-                );
-              })}
-            </View>
-          ))}
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
         </View>
       )}
 
@@ -374,10 +474,11 @@ export default function TimetableScreen() {
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editing ? "Edit Class Period" : "Add Class Period"}
-        subtitle="Automatically checks for time conflicts"
+        subtitle="Real-time overlap & clash detection"
         footer={
-          <Button
-            title={editing ? "Save Changes" : "Save to Timetable"}
+          <PrimaryButton
+            title={editing ? "Save Changes" : "Save to Schedule"}
+            pill
             onPress={handleSave}
             loading={saving}
             fullWidth
@@ -385,6 +486,13 @@ export default function TimetableScreen() {
           />
         }
       >
+        {clashWarning ? (
+          <View style={styles.clashBanner}>
+            <AlertTriangle size={15} color={colors.amberBright} />
+            <Text style={styles.clashText}>{clashWarning}</Text>
+          </View>
+        ) : null}
+
         <View style={styles.fieldGroup}>
           <Text style={styles.fieldLabel}>Subject</Text>
           <ScrollView
@@ -412,16 +520,15 @@ export default function TimetableScreen() {
                 Off updates only this single weekday slot.
               </Text>
             </View>
-            <Switch
+            <Toggle
               value={applyToBatch}
               onValueChange={setApplyToBatch}
-              trackColor={{ false: "#1E293B", true: colors.violet }}
-              thumbColor="#fff"
+              accessibilityLabel="Update all batch days"
             />
           </View>
         ) : null}
 
-        {(!editing?.batchId || applyToBatch) ? (
+        {!editing?.batchId || applyToBatch ? (
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Weekdays</Text>
             <View style={styles.daysRow}>
@@ -462,21 +569,21 @@ export default function TimetableScreen() {
 
         <View style={styles.timeRow}>
           <View style={styles.flex1}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Start Time</Text>
-            <Button
+            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Start</Text>
+            <SecondaryButton
               title={formatTime12h(startTime)}
-              variant="secondary"
-              icon={<Clock size={15} color={colors.cyan} />}
+              pill
+              icon={<Clock size={14} color={colors.cyan} />}
               onPress={() => setPickingTime("start")}
               fullWidth
             />
           </View>
           <View style={styles.flex1}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>End Time</Text>
-            <Button
+            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>End</Text>
+            <SecondaryButton
               title={formatTime12h(endTime)}
-              variant="secondary"
-              icon={<Clock size={15} color={colors.violetBright} />}
+              pill
+              icon={<Clock size={14} color={colors.violetBright} />}
               onPress={() => setPickingTime("end")}
               fullWidth
             />
@@ -513,13 +620,13 @@ export default function TimetableScreen() {
           />
         ) : null}
 
-        <Input
+        <GlassInput
           label="Topic (Optional)"
           placeholder="Electrostatics / Calculus Lecture"
           value={topic}
           onChangeText={setTopic}
         />
-        <Input
+        <GlassInput
           label="Room / Location (Optional)"
           placeholder="Room 204 / Online"
           value={room}
@@ -546,33 +653,145 @@ export default function TimetableScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingTop: spacing.md },
+  content: { gap: spacing.lg, paddingTop: spacing.xs },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex1: { flex: 1 },
-  title: { fontSize: 26, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.5 },
-  subtitle: { fontSize: 12, color: colors.textMuted },
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.cyan,
+    letterSpacing: 1.3,
+  },
+  title: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 28,
+    lineHeight: 33,
+    color: colors.textPrimary,
+    letterSpacing: -0.7,
+  },
+  subtitle: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    fontVariant: ["tabular-nums"],
+  },
   dayStrip: { gap: 8, paddingVertical: 2 },
-  sections: { gap: spacing.lg },
-  daySection: { gap: 8 },
+  sections: { gap: spacing.xl },
+  daySection: { gap: 12 },
   dayHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dayTitle: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  slotCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 13 },
-  accentBar: { width: 4, alignSelf: "stretch", borderRadius: 2, minHeight: 42 },
+  dayTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  timelineWrap: { gap: 0 },
+  timelineRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+    marginBottom: 12,
+  },
+  timeCol: {
+    width: 48,
+    paddingTop: 12,
+    alignItems: "flex-end",
+  },
+  startTimeTxt: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    lineHeight: 14,
+    color: colors.textMuted,
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  railCol: {
+    width: 14,
+    alignItems: "center",
+    paddingTop: 16,
+  },
+  railDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  railDotLive: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: "rgba(103, 232, 249, 0.35)",
+  },
+  railLine: {
+    flex: 1,
+    width: 1,
+    backgroundColor: colors.divider,
+    marginTop: 6,
+    marginBottom: -22,
+  },
+  slotOuter: {
+    flex: 1,
+  },
+  slotInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+  },
   slotBody: { flex: 1, gap: 3 },
-  slotTop: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  slotTime: { fontSize: 12, fontWeight: "700", color: colors.cyan, fontVariant: ["tabular-nums"] },
-  slotSubject: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
-  slotMeta: { fontSize: 12, color: colors.textMuted },
-  roomRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  actions: { gap: 14 },
+  slotTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  slotRange: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 11.5,
+    color: colors.textMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  slotSubject: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  slotMeta: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  roomRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 },
+  actions: { gap: 12, alignItems: "center" },
+  clashBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.amberSoft,
+    borderWidth: 1,
+    borderColor: "rgba(245, 158, 11, 0.30)",
+    borderRadius: radius.sm,
+    padding: 11,
+  },
+  clashText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.amberBright,
+  },
   fieldGroup: { gap: 8 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   daysRow: { flexDirection: "row", justifyContent: "space-between", gap: 5 },
   dayBtn: {
     flex: 1,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceInput,
@@ -583,19 +802,31 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.violetSoft,
   },
-  dayBtnText: { fontSize: 11, fontWeight: "700", color: colors.textMuted },
+  dayBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
   dayBtnTextActive: { color: colors.textPrimary },
   timeRow: { flexDirection: "row", gap: 10 },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 12,
+    padding: 13,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    backgroundColor: "rgba(255,255,255,0.03)",
+    backgroundColor: "rgba(255,255,255,0.035)",
   },
-  switchHint: { fontSize: 11, color: colors.textMuted },
-  formError: { fontSize: 12, color: colors.roseBright, fontWeight: "600" },
+  switchHint: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textMuted,
+  },
+  formError: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.roseBright,
+  },
 });

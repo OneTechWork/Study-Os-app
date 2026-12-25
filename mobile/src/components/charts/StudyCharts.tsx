@@ -12,6 +12,7 @@ import Svg, {
 import type { DailySeriesPoint } from "@/types";
 import { formatDurationCompact } from "@/lib/date-utils";
 import { colors, radius, spacing } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 /* ======================= PROGRESS RING ======================= */
 
@@ -406,14 +407,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   ringValue: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 18,
-    fontWeight: "800",
     color: colors.textPrimary,
     fontVariant: ["tabular-nums"],
   },
   ringSub: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 10,
-    fontWeight: "600",
     color: colors.textMuted,
     marginTop: 1,
   },
@@ -424,8 +425,8 @@ const styles = StyleSheet.create({
     minHeight: 16,
   },
   barCaption: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 11,
-    fontWeight: "600",
     color: colors.textMuted,
   },
   barArea: {
@@ -455,13 +456,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   barLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 11,
-    fontWeight: "600",
     color: colors.textSubtle,
   },
   barLabelToday: {
+    fontFamily: FONT_FAMILY.bold,
     color: colors.violetBright,
-    fontWeight: "700",
   },
   barLabelSelected: {
     color: colors.cyan,
@@ -472,15 +473,15 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   donutCenterVal: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 18,
-    fontWeight: "800",
     color: colors.textPrimary,
     fontVariant: ["tabular-nums"],
   },
   donutCenterLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 10,
     color: colors.textMuted,
-    fontWeight: "600",
     maxWidth: 82,
     textAlign: "center",
   },
@@ -489,6 +490,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   emptyDonutText: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
     color: colors.textMuted,
     lineHeight: 17,
@@ -511,13 +513,13 @@ const styles = StyleSheet.create({
   },
   legendName: {
     flex: 1,
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
-    fontWeight: "600",
     color: colors.textSecondary,
   },
   legendVal: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 12,
-    fontWeight: "700",
     color: colors.textPrimary,
     fontVariant: ["tabular-nums"],
   },
@@ -539,9 +541,9 @@ const styles = StyleSheet.create({
     borderRadius: 2.5,
   },
   heatScaleLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 10,
     color: colors.textSubtle,
-    fontWeight: "600",
     marginHorizontal: 2,
   },
 });

@@ -4,16 +4,25 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+  useFonts,
+} from "@expo-google-fonts/plus-jakarta-sans";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { MotionProvider } from "@/context/MotionContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { colors } from "@/theme/tokens";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-function RootNavigator() {
+function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { initializing } = useAuth();
 
   useEffect(() => {
@@ -21,10 +30,14 @@ function RootNavigator() {
   }, []);
 
   useEffect(() => {
-    if (!initializing) {
+    if (!initializing && fontsReady) {
       SplashScreen.hideAsync().catch(() => undefined);
     }
-  }, [initializing]);
+  }, [initializing, fontsReady]);
+
+  if (!fontsReady) {
+    return null;
+  }
 
   return (
     <>
@@ -63,16 +76,28 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  const fontsReady = fontsLoaded || Boolean(fontError);
+
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <WorkspaceProvider>
-              <RootNavigator />
-            </WorkspaceProvider>
-          </AuthProvider>
-        </ToastProvider>
+        <MotionProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <WorkspaceProvider>
+                <RootNavigator fontsReady={fontsReady} />
+              </WorkspaceProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </MotionProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

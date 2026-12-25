@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import {
   Calendar,
   CheckSquare,
@@ -23,18 +24,24 @@ import {
   Trash2,
 } from "lucide-react-native";
 import {
+  AnimatedRing,
   AppHeader,
   Badge,
   BottomSheet,
-  Button,
   Chip,
   ConfirmDialog,
   EmptyState,
-  GlassCard,
-  Input,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
+  ProgressBar,
   Screen,
+  SecondaryButton,
+  SegmentedRail,
+  SyncBadge,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -56,12 +63,15 @@ import {
   parseExamSyllabus,
 } from "@/lib/exams-logic";
 import type { StudyExam, SyllabusChapter } from "@/types";
+import { enterSection, haptic } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 type TimeFilter = "upcoming" | "past" | "all";
 
 export default function ExamsScreen() {
   const { user } = useAuth();
+  const { isReducedMotion } = useMotion();
   const {
     exams,
     subjects,
@@ -116,6 +126,11 @@ export default function ExamsScreen() {
       })
       .sort((a, b) => a.examDate.localeCompare(b.examDate));
   }, [exams, timeFilter, subjectFilter, analytics.todayKey]);
+
+  const nearestExam = analytics.upcomingExams[0] ?? null;
+  const nearestDays = nearestExam
+    ? Math.max(0, getDaysDifferenceFromKeys(nearestExam.examDate, analytics.todayKey))
+    : 0;
 
   const openCreate = () => {
     setEditing(null);
@@ -173,7 +188,7 @@ export default function ExamsScreen() {
       }
       setSheetOpen(false);
       await refreshWorkspace({ silent: true });
-      showToast(editing ? "Exam updated!" : "Exam added!", "success");
+      showToast(editing ? "Exam updated" : "Exam added", "success");
     } finally {
       setSaving(false);
     }
@@ -190,6 +205,7 @@ export default function ExamsScreen() {
   const handleAddChapters = () => {
     const added = parseBulkChaptersInput(bulkText);
     if (added.length === 0) return;
+    haptic.tick();
     setChapters((prev) => [...prev, ...added]);
     setBulkText("");
   };
@@ -198,7 +214,6 @@ export default function ExamsScreen() {
     if (!user || !syllabusTarget) return;
     setSavingSyllabus(true);
     try {
-      // Include any unsaved lines in the input box automatically
       const pending = parseBulkChaptersInput(bulkText);
       const merged = pending.length > 0 ? [...chapters, ...pending] : chapters;
       const res = await updateExamSyllabusChecklist(user.id, syllabusTarget.id, {
@@ -213,7 +228,7 @@ export default function ExamsScreen() {
       setSyllabusTarget(null);
       setBulkText("");
       await refreshWorkspace({ silent: true });
-      showToast(`Syllabus saved (${res.data?.readinessPercent ?? 0}% ready)!`, "success");
+      showToast(`Syllabus saved (${res.data?.readinessPercent ?? 0}% ready)`, "success");
     } finally {
       setSavingSyllabus(false);
     }
@@ -230,7 +245,7 @@ export default function ExamsScreen() {
       }
       setDeleteTarget(null);
       await refreshWorkspace({ silent: true });
-      showToast("Exam deleted.", "info");
+      showToast("Exam deleted", "info");
     } finally {
       setDeleting(false);
     }
@@ -246,62 +261,102 @@ export default function ExamsScreen() {
   return (
     <Screen
       scroll
+      provideBlurTarget
       refreshing={refreshing}
       onRefresh={() => refreshWorkspace()}
       contentContainerStyle={styles.content}
-    >
-      <AppHeader
-        title="Exams & Syllabus"
-        subtitle={`${analytics.upcomingExamsCount} upcoming · ${analytics.averageExamReadiness}% avg ready`}
-        rightSlot={
-          <Button
-            title="Add"
-            size="sm"
-            icon={<Plus size={16} color="#fff" />}
-            onPress={openCreate}
-          />
-        }
-      />
-
-      <View style={styles.filterRow}>
-        {(
-          [
-            ["upcoming", "Upcoming"],
-            ["past", "Past"],
-            ["all", "All"],
-          ] as Array<[TimeFilter, string]>
-        ).map(([k, label]) => (
-          <Chip
-            key={k}
-            label={label}
-            selected={timeFilter === k}
-            onPress={() => setTimeFilter(k)}
-          />
-        ))}
-      </View>
-
-      {subjects.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          <Chip
-            label="All Subjects"
-            selected={subjectFilter === "all"}
-            onPress={() => setSubjectFilter("all")}
-          />
-          {subjects.map((sub) => (
-            <Chip
-              key={sub.id}
-              label={sub.name}
-              dotColor={SUBJECT_PALETTES[sub.color].hex}
-              selected={subjectFilter === sub.id}
-              onPress={() => setSubjectFilter(sub.id)}
+      header={
+        <AppHeader
+          overline="ASSESSMENTS"
+          title="Exams & Syllabus"
+          subtitle={`${analytics.upcomingExamsCount} upcoming · ${analytics.averageExamReadiness}% avg ready`}
+          rightSlot={
+            <PrimaryButton
+              title="Add"
+              pill
+              size="sm"
+              icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.4} />}
+              onPress={openCreate}
             />
-          ))}
-        </ScrollView>
+          }
+        />
+      }
+    >
+      {/* Dramatic Countdown Hero */}
+      {nearestExam && timeFilter === "upcoming" ? (
+        <Animated.View entering={enterSection(0, isReducedMotion)}>
+          <GlassSurface
+            material="aurora"
+            borderRadius={radius.xxl}
+            blurIntensity={18}
+            contentStyle={styles.heroInner}
+          >
+            <View style={styles.heroLeft}>
+              <View style={styles.heroTags}>
+                <Text style={styles.heroOverline}>NEXT EXAM</Text>
+                {nearestExam.broadcastId ? (
+                  <SyncBadge compact label={nearestExam.instituteName || "Test"} />
+                ) : null}
+              </View>
+              <Text numberOfLines={2} style={styles.heroTitle}>
+                {nearestExam.title}
+              </Text>
+              <Text style={styles.heroDays}>
+                {nearestDays === 0 ? "Today" : `${nearestDays}d left`}
+              </Text>
+              <Text style={styles.heroDate}>
+                {formatShortDate(nearestExam.examDate)}
+                {nearestExam.startTime ? ` · ${formatTime12h(nearestExam.startTime)}` : ""}
+              </Text>
+            </View>
+            <AnimatedRing
+              progress={nearestExam.readinessPercent / 100}
+              size={92}
+              strokeWidth={8}
+              startColor={nearestDays <= 3 ? colors.rose : colors.amber}
+              endColor={nearestExam.readinessPercent >= 75 ? colors.emeraldBright : colors.cyan}
+            >
+              <Text style={styles.ringVal}>{nearestExam.readinessPercent}%</Text>
+              <Text style={styles.ringLbl}>ready</Text>
+            </AnimatedRing>
+          </GlassSurface>
+        </Animated.View>
       ) : null}
+
+      <Animated.View entering={enterSection(1, isReducedMotion)} style={styles.filters}>
+        <SegmentedRail<TimeFilter>
+          value={timeFilter}
+          onChange={setTimeFilter}
+          options={[
+            { value: "upcoming", label: "Upcoming" },
+            { value: "past", label: "Past" },
+            { value: "all", label: "All" },
+          ]}
+        />
+
+        {subjects.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsScroll}
+          >
+            <Chip
+              label="All Subjects"
+              selected={subjectFilter === "all"}
+              onPress={() => setSubjectFilter("all")}
+            />
+            {subjects.map((sub) => (
+              <Chip
+                key={sub.id}
+                label={sub.name}
+                dotColor={SUBJECT_PALETTES[sub.color].hex}
+                selected={subjectFilter === sub.id}
+                onPress={() => setSubjectFilter(sub.id)}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+      </Animated.View>
 
       {filteredExams.length === 0 ? (
         <EmptyState
@@ -324,113 +379,113 @@ export default function ExamsScreen() {
               analytics.todayKey,
             );
             const isPast = daysLeft < 0;
+            const readinessColor =
+              exam.readinessPercent >= 75
+                ? colors.emeraldBright
+                : exam.readinessPercent >= 45
+                  ? colors.amberBright
+                  : colors.roseBright;
 
             return (
-              <GlassCard key={exam.id} style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.flex1}>
-                    <View style={styles.badgeRow}>
-                      {sub ? <Badge label={sub.name} dotColor={pal.hex} /> : null}
-                      {exam.broadcastId ? (
-                        <Badge
-                          label={exam.instituteName || "Coaching Test"}
-                          variant="cyan"
-                          icon={<Lock size={10} color={colors.cyan} />}
-                        />
-                      ) : null}
+              <Animated.View key={exam.id} layout={LinearTransition.duration(220)}>
+                <GlassSurface
+                  material="obsidian"
+                  borderRadius={radius.xl}
+                  blurIntensity={0}
+                  contentStyle={styles.cardInner}
+                >
+                  <View style={styles.cardHeader}>
+                    <View style={styles.flex1}>
+                      <View style={styles.badgeRow}>
+                        {sub ? <Badge label={sub.name} dotColor={pal.hex} /> : null}
+                        {exam.broadcastId ? (
+                          <SyncBadge
+                            compact
+                            label={exam.instituteName || "Coaching Test"}
+                          />
+                        ) : null}
+                      </View>
+                      <Text style={styles.examTitle}>{exam.title}</Text>
+                      <View style={styles.metaLine}>
+                        <Calendar size={11.5} color={colors.textSubtle} />
+                        <Text style={styles.metaText}>
+                          {formatShortDate(exam.examDate)}
+                          {exam.startTime ? ` · ${formatTime12h(exam.startTime)}` : ""}
+                        </Text>
+                        {exam.room ? (
+                          <>
+                            <MapPin size={11.5} color={colors.textSubtle} />
+                            <Text style={styles.metaText}>{exam.room}</Text>
+                          </>
+                        ) : null}
+                      </View>
                     </View>
-                    <Text style={styles.examTitle}>{exam.title}</Text>
-                    <View style={styles.metaLine}>
-                      <Calendar size={12} color={colors.textMuted} />
-                      <Text style={styles.metaText}>
-                        {formatShortDate(exam.examDate)}
-                        {exam.startTime ? ` · ${formatTime12h(exam.startTime)}` : ""}
-                      </Text>
-                      {exam.room ? (
-                        <>
-                          <MapPin size={12} color={colors.textMuted} />
-                          <Text style={styles.metaText}>{exam.room}</Text>
-                        </>
-                      ) : null}
-                    </View>
-                  </View>
 
-                  <View
-                    style={[
-                      styles.countdownBox,
-                      isPast && {
-                        backgroundColor: "rgba(255,255,255,0.05)",
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.countdownNum,
-                        isPast && { color: colors.textMuted },
-                      ]}
-                    >
-                      {isPast ? "Done" : daysLeft === 0 ? "Today" : `${daysLeft}d`}
-                    </Text>
-                    {!isPast && daysLeft > 0 ? (
-                      <Text style={styles.countdownSub}>left</Text>
-                    ) : null}
-                  </View>
-                </View>
-
-                {/* Readiness Bar & Controls */}
-                <View style={styles.readinessBlock}>
-                  <View style={styles.readinessTop}>
-                    <Text style={styles.readinessLabel}>
-                      {hasChapters
-                        ? `Chapters: ${doneChapters}/${parsed.chapters.length}`
-                        : "Prep Readiness"}
-                    </Text>
-                    <Text style={styles.readinessVal}>
-                      {exam.readinessPercent}%
-                    </Text>
-                  </View>
-                  <View style={styles.track}>
                     <View
                       style={[
-                        styles.fill,
-                        {
-                          width: `${exam.readinessPercent}%`,
-                          backgroundColor:
-                            exam.readinessPercent >= 75
-                              ? colors.emerald
-                              : exam.readinessPercent >= 45
-                                ? colors.amber
-                                : colors.rose,
-                        },
+                        styles.countdownBox,
+                        isPast && styles.countdownDone,
                       ]}
+                    >
+                      <Text
+                        style={[
+                          styles.countdownNum,
+                          isPast && { color: colors.textMuted },
+                        ]}
+                      >
+                        {isPast ? "Done" : daysLeft === 0 ? "Today" : `${daysLeft}d`}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.readinessBlock}>
+                    <View style={styles.readinessTop}>
+                      <Text style={styles.readinessLabel}>
+                        {hasChapters
+                          ? `Syllabus · ${doneChapters}/${parsed.chapters.length}`
+                          : "Prep Readiness"}
+                      </Text>
+                      <Text style={[styles.readinessVal, { color: readinessColor }]}>
+                        {exam.readinessPercent}%
+                      </Text>
+                    </View>
+                    <ProgressBar
+                      progress={exam.readinessPercent / 100}
+                      height={4.5}
+                      color={readinessColor}
                     />
                   </View>
 
                   <View style={styles.controlsRow}>
-                    <Button
-                      title={hasChapters ? `Chapters (${doneChapters}/${parsed.chapters.length})` : "Add Chapters"}
-                      variant="outline"
+                    <SecondaryButton
+                      title={
+                        hasChapters
+                          ? `Chapters (${doneChapters}/${parsed.chapters.length})`
+                          : "Add Chapters"
+                      }
+                      pill
                       size="sm"
-                      icon={<ListChecks size={14} color={colors.violetBright} />}
+                      icon={<ListChecks size={14} color={colors.cyan} />}
                       onPress={() => openSyllabus(exam)}
                       style={styles.flex1}
                     />
                     {!hasChapters ? (
                       <View style={styles.stepper}>
                         <Pressable
-                          onPress={() =>
-                            stepExamReadinessOptimistic(exam, exam.readinessPercent - 10)
-                          }
+                          onPress={() => {
+                            haptic.tick();
+                            stepExamReadinessOptimistic(exam, exam.readinessPercent - 10);
+                          }}
                           style={styles.stepBtn}
                           accessibilityLabel="Decrease readiness by 10%"
                         >
                           <Minus size={14} color={colors.textPrimary} />
                         </Pressable>
                         <Pressable
-                          onPress={() =>
-                            stepExamReadinessOptimistic(exam, exam.readinessPercent + 10)
-                          }
+                          onPress={() => {
+                            haptic.tick();
+                            stepExamReadinessOptimistic(exam, exam.readinessPercent + 10);
+                          }}
                           style={styles.stepBtn}
                           accessibilityLabel="Increase readiness by 10%"
                         >
@@ -441,16 +496,18 @@ export default function ExamsScreen() {
                     {!exam.broadcastId ? (
                       <View style={styles.iconActions}>
                         <Pressable onPress={() => openEdit(exam)} hitSlop={8}>
-                          <Pencil size={16} color={colors.textMuted} />
+                          <Pencil size={15} color={colors.textMuted} />
                         </Pressable>
                         <Pressable onPress={() => setDeleteTarget(exam)} hitSlop={8}>
-                          <Trash2 size={16} color={colors.roseBright} />
+                          <Trash2 size={15} color={colors.roseBright} />
                         </Pressable>
                       </View>
-                    ) : null}
+                    ) : (
+                      <Lock size={13} color={colors.cyan} />
+                    )}
                   </View>
-                </View>
-              </GlassCard>
+                </GlassSurface>
+              </Animated.View>
             );
           })}
         </View>
@@ -463,8 +520,9 @@ export default function ExamsScreen() {
         title={editing ? "Edit Exam" : "Schedule Exam"}
         subtitle="Track date, venue, and prep progress"
         footer={
-          <Button
+          <PrimaryButton
             title={editing ? "Save Changes" : "Add Exam"}
+            pill
             onPress={handleSaveExam}
             loading={saving}
             fullWidth
@@ -472,7 +530,7 @@ export default function ExamsScreen() {
           />
         }
       >
-        <Input
+        <GlassInput
           label="Exam Title"
           placeholder="Mid-Term Physics Exam"
           value={title}
@@ -497,21 +555,21 @@ export default function ExamsScreen() {
 
         <View style={styles.row2}>
           <View style={styles.flex1}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Exam Date</Text>
-            <Button
+            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Date</Text>
+            <SecondaryButton
               title={formatShortDate(examDate)}
-              variant="secondary"
-              icon={<Calendar size={15} color={colors.amberBright} />}
+              pill
+              icon={<Calendar size={14} color={colors.amberBright} />}
               onPress={() => setShowPicker("date")}
               fullWidth
             />
           </View>
           <View style={styles.flex1}>
-            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Start Time</Text>
-            <Button
+            <Text style={[styles.fieldLabel, { marginBottom: 6 }]}>Time</Text>
+            <SecondaryButton
               title={startTime ? formatTime12h(startTime) : "Optional"}
-              variant="secondary"
-              icon={<Clock size={15} color={colors.cyan} />}
+              pill
+              icon={<Clock size={14} color={colors.cyan} />}
               onPress={() => setShowPicker("time")}
               fullWidth
             />
@@ -547,8 +605,8 @@ export default function ExamsScreen() {
           />
         ) : null}
 
-        <Input label="Room / Hall (Optional)" placeholder="Hall B" value={room} onChangeText={setRoom} />
-        <Input
+        <GlassInput label="Room / Hall (Optional)" placeholder="Hall B" value={room} onChangeText={setRoom} />
+        <GlassInput
           label="Syllabus Notes (Optional)"
           placeholder="Key formulas, marking scheme..."
           value={notes}
@@ -579,8 +637,9 @@ export default function ExamsScreen() {
         title={syllabusTarget?.title ?? "Syllabus Checklist"}
         subtitle={`Auto-synced readiness: ${liveSyllabusReadiness}%`}
         footer={
-          <Button
+          <PrimaryButton
             title="Save Checklist"
+            pill
             onPress={handleSaveSyllabus}
             loading={savingSyllabus}
             fullWidth
@@ -588,18 +647,18 @@ export default function ExamsScreen() {
           />
         }
       >
-        <Input
-          label="Add Chapters (one per line — commas preserved!)"
+        <GlassInput
+          label="Add Chapters (one per line — commas preserved)"
           placeholder={"Laws of Motion, Friction\nWork, Energy & Power\nRotational Dynamics"}
           value={bulkText}
           onChangeText={setBulkText}
           multiline
         />
-        <Button
+        <SecondaryButton
           title="Add to Checklist"
-          variant="secondary"
+          pill
           size="sm"
-          icon={<Plus size={15} color={colors.cyan} />}
+          icon={<Plus size={14} color={colors.cyan} />}
           onPress={handleAddChapters}
         />
 
@@ -608,23 +667,22 @@ export default function ExamsScreen() {
             {chapters.map((ch) => (
               <Pressable
                 key={ch.id || generateUuidV4()}
-                onPress={() =>
+                onPress={() => {
+                  haptic.tick();
                   setChapters((prev) =>
                     prev.map((c) => (c.id === ch.id ? { ...c, done: !c.done } : c)),
-                  )
-                }
+                  );
+                }}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: ch.done }}
                 style={styles.chapterRow}
               >
                 {ch.done ? (
-                  <CheckSquare size={20} color={colors.emeraldBright} />
+                  <CheckSquare size={19} color={colors.emeraldBright} />
                 ) : (
-                  <Square size={20} color={colors.textSubtle} />
+                  <Square size={19} color={colors.textSubtle} />
                 )}
-                <Text
-                  style={[styles.chapterTitle, ch.done && styles.chapterDone]}
-                >
+                <Text style={[styles.chapterTitle, ch.done && styles.chapterDone]}>
                   {ch.title}
                 </Text>
                 <Pressable
@@ -633,7 +691,7 @@ export default function ExamsScreen() {
                   }
                   hitSlop={8}
                 >
-                  <Trash2 size={15} color={colors.roseBright} />
+                  <Trash2 size={14} color={colors.roseBright} />
                 </Pressable>
               </Pressable>
             ))}
@@ -644,7 +702,7 @@ export default function ExamsScreen() {
           </Text>
         )}
 
-        <Input
+        <GlassInput
           label="Extra Notes"
           placeholder="Important topics or teacher tips..."
           value={syllabusNotes}
@@ -667,47 +725,118 @@ export default function ExamsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingBottom: spacing.xxxl },
+  content: { gap: spacing.lg, paddingBottom: spacing.xxxl },
+  heroInner: {
+    padding: spacing.xl,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  heroLeft: { flex: 1, gap: 4 },
+  heroTags: { flexDirection: "row", alignItems: "center", gap: 8 },
+  heroOverline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.amberBright,
+    letterSpacing: 1.25,
+  },
+  heroTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16.5,
+    color: colors.textPrimary,
+    letterSpacing: -0.25,
+  },
+  heroDays: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 28,
+    color: colors.textPrimary,
+    letterSpacing: -0.8,
+    fontVariant: ["tabular-nums"],
+  },
+  heroDate: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  ringVal: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 18,
+    color: colors.textPrimary,
+    fontVariant: ["tabular-nums"],
+  },
+  ringLbl: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 10,
+    color: colors.textMuted,
+  },
+  filters: { gap: 10 },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chipsScroll: { gap: 8, paddingVertical: 2 },
-  list: { gap: 10 },
-  card: { gap: 12 },
+  list: { gap: 12 },
+  cardInner: { padding: 16, gap: 13 },
   cardHeader: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   flex1: { flex: 1 },
   badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 4 },
-  examTitle: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  metaLine: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 5, marginTop: 4 },
-  metaText: { fontSize: 12, color: colors.textMuted, marginRight: 6 },
+  examTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  metaLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 5,
+    marginTop: 4,
+  },
+  metaText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    marginRight: 6,
+    fontVariant: ["tabular-nums"],
+  },
   countdownBox: {
-    minWidth: 58,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
+    minWidth: 54,
+    paddingVertical: 7,
+    paddingHorizontal: 9,
     borderRadius: radius.md,
     backgroundColor: colors.amberSoft,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.35)",
+    borderColor: "rgba(245, 158, 11, 0.28)",
     alignItems: "center",
   },
+  countdownDone: {
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderColor: colors.border,
+  },
   countdownNum: {
-    fontSize: 16,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 14,
     color: colors.amberBright,
     fontVariant: ["tabular-nums"],
   },
-  countdownSub: { fontSize: 10, fontWeight: "600", color: colors.amberBright },
-  readinessBlock: { gap: 8 },
+  readinessBlock: { gap: 7 },
   readinessTop: { flexDirection: "row", justifyContent: "space-between" },
-  readinessLabel: { fontSize: 12, color: colors.textMuted, fontWeight: "600" },
-  readinessVal: { fontSize: 12, fontWeight: "800", color: colors.textPrimary, fontVariant: ["tabular-nums"] },
-  track: { height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" },
-  fill: { height: "100%", borderRadius: 4 },
-  controlsRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 },
+  readinessLabel: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  readinessVal: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  controlsRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   stepper: { flexDirection: "row", gap: 6 },
   stepBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: colors.surfaceElevated,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.06)",
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: "center",
@@ -715,21 +844,39 @@ const styles = StyleSheet.create({
   },
   iconActions: { flexDirection: "row", gap: 12, paddingLeft: 4 },
   fieldGroup: { gap: 8 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
   row2: { flexDirection: "row", gap: 10 },
-  hintText: { fontSize: 12, color: colors.textMuted, lineHeight: 17 },
-  error: { fontSize: 12, color: colors.roseBright, fontWeight: "600" },
+  hintText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    lineHeight: 18,
+  },
+  error: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.roseBright,
+  },
   chapterList: { gap: 8 },
   chapterRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    padding: 11,
+    padding: 12,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceInput,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
-  chapterTitle: { flex: 1, fontSize: 13, color: colors.textPrimary, fontWeight: "500" },
+  chapterTitle: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13.5,
+    color: colors.textPrimary,
+  },
   chapterDone: { textDecorationLine: "line-through", color: colors.textSubtle },
 });

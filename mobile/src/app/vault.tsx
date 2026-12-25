@@ -7,10 +7,13 @@ import {
   Text,
   View,
 } from "react-native";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   interpolate,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import * as DocumentPicker from "expo-document-picker";
@@ -33,17 +36,22 @@ import {
 } from "lucide-react-native";
 import {
   AppHeader,
+  AuroraBackdrop,
   Badge,
   BottomSheet,
   Button,
   Chip,
   ConfirmDialog,
   EmptyState,
-  GlassCard,
-  Input,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
+  SegmentedRail,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { generateUuidV4, getDateKeyInTimeZone } from "@/lib/date-utils";
@@ -54,7 +62,9 @@ import {
   saveVaultItems,
 } from "@/lib/vault-storage";
 import type { VaultCategory, VaultItem } from "@/types";
+import { haptic, motionEasing, motionSpring } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 const CATEGORIES: Array<{ value: VaultCategory; label: string }> = [
   { value: "formula", label: "Formula" },
@@ -64,6 +74,7 @@ const CATEGORIES: Array<{ value: VaultCategory; label: string }> = [
 
 export default function VaultScreen() {
   const { user } = useAuth();
+  const { isReducedMotion } = useMotion();
   const { subjects, timeZone } = useWorkspace();
   const { showToast } = useToast();
 
@@ -84,11 +95,12 @@ export default function VaultScreen() {
   const [back, setBack] = useState("");
   const [bulkRaw, setBulkRaw] = useState("");
 
-  // 3D Flip Flashcard Deck (snapshotted deckIds!)
+  // 3D Flip + Confidence Swipe Flashcard Deck
   const [deckIds, setDeckIds] = useState<string[] | null>(null);
   const [cardIndex, setCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const flipProgress = useSharedValue(0);
+  const swipeX = useSharedValue(0);
 
   const [deleteTarget, setDeleteTarget] = useState<VaultItem | null>(null);
 
@@ -110,12 +122,19 @@ export default function VaultScreen() {
   }, [items, hydrated, user?.id]);
 
   useEffect(() => {
-    flipProgress.value = withTiming(isFlipped ? 180 : 0, { duration: 360 });
-  }, [isFlipped, flipProgress]);
+    flipProgress.value = isReducedMotion
+      ? isFlipped
+        ? 180
+        : 0
+      : withTiming(isFlipped ? 180 : 0, {
+          duration: 380,
+          easing: motionEasing.calm,
+        });
+  }, [isFlipped, isReducedMotion, flipProgress]);
 
   const frontAnimStyle = useAnimatedStyle(() => ({
     transform: [
-      { perspective: 1000 },
+      { perspective: 1100 },
       { rotateY: `${interpolate(flipProgress.value, [0, 180], [0, 180])}deg` },
     ],
     backfaceVisibility: "hidden",
@@ -123,10 +142,17 @@ export default function VaultScreen() {
 
   const backAnimStyle = useAnimatedStyle(() => ({
     transform: [
-      { perspective: 1000 },
+      { perspective: 1100 },
       { rotateY: `${interpolate(flipProgress.value, [0, 180], [180, 360])}deg` },
     ],
     backfaceVisibility: "hidden",
+  }));
+
+  const swipeStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: swipeX.value },
+      { rotate: `${swipeX.value * 0.03}deg` },
+    ],
   }));
 
   const filtered = useMemo(() => {
@@ -171,8 +197,7 @@ export default function VaultScreen() {
   };
 
   const handleSave = () => {
-    const subName =
-      subjects.find((s) => s.id === subjectId)?.name ?? "General";
+    const subName = subjects.find((s) => s.id === subjectId)?.name ?? "General";
     const now = new Date().toISOString();
 
     if (editorMode === "bulk" && !editing) {
@@ -191,7 +216,7 @@ export default function VaultScreen() {
       showToast(
         skippedLines > 0
           ? `Added ${added.length} cards (${skippedLines} skipped lines).`
-          : `Added ${added.length} flashcards!`,
+          : `Added ${added.length} flashcards`,
         "success",
       );
       return;
@@ -218,7 +243,7 @@ export default function VaultScreen() {
             : it,
         ),
       );
-      showToast("Card updated!", "success");
+      showToast("Card updated", "success");
     } else {
       setItems((prev) => [
         {
@@ -234,7 +259,7 @@ export default function VaultScreen() {
         },
         ...prev,
       ]);
-      showToast("Card saved to Study Vault!", "success");
+      showToast("Card saved to Study Vault", "success");
     }
     setEditorOpen(false);
   };
@@ -278,13 +303,9 @@ export default function VaultScreen() {
       }
       setItems((prev) => {
         const existingIds = new Set(prev.map((p) => p.id));
-        const merged = [
-          ...parsed.items.filter((it) => !existingIds.has(it.id)),
-          ...prev,
-        ];
-        return merged;
+        return [...parsed.items.filter((it) => !existingIds.has(it.id)), ...prev];
       });
-      showToast(`Imported ${parsed.items.length} cards!`, "success");
+      showToast(`Imported ${parsed.items.length} cards`, "success");
     } catch {
       showToast("Unable to read JSON file.", "error");
     }
@@ -298,6 +319,7 @@ export default function VaultScreen() {
     setDeckIds(filtered.map((it) => it.id));
     setCardIndex(0);
     setIsFlipped(false);
+    swipeX.value = 0;
   };
 
   const activeDeckCard = useMemo(() => {
@@ -306,59 +328,102 @@ export default function VaultScreen() {
     return items.find((i) => i.id === id) ?? null;
   }, [deckIds, cardIndex, items]);
 
-  const toggleMastery = (id: string) => {
+  const setCardMastered = (id: string, mastered: boolean) => {
     setItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, mastered: !it.mastered } : it)),
+      prev.map((it) => (it.id === id ? { ...it, mastered } : it)),
     );
   };
 
-  return (
-    <Screen scroll contentContainerStyle={styles.content}>
-      <AppHeader
-        title="Study Vault"
-        subtitle={`${items.length} cards · ${masteredCount} mastered (device storage)`}
-        rightSlot={
-          <Button
-            title="Add"
-            size="sm"
-            icon={<Plus size={15} color="#fff" />}
-            onPress={openCreate}
-          />
-        }
-      />
+  const advanceDeck = (delta: number) => {
+    if (!deckIds) return;
+    setIsFlipped(false);
+    setCardIndex((i) => Math.max(0, Math.min(deckIds.length - 1, i + delta)));
+  };
 
-      {/* Action Bar */}
+  const handleSwipeDecision = (direction: "left" | "right") => {
+    if (!activeDeckCard || !deckIds) return;
+    if (direction === "right") {
+      haptic.success();
+      setCardMastered(activeDeckCard.id, true);
+      showToast("Marked Mastered", "success");
+    } else {
+      haptic.tick();
+      setCardMastered(activeDeckCard.id, false);
+      showToast("Saved for Review", "info");
+    }
+    if (cardIndex < deckIds.length - 1) {
+      advanceDeck(1);
+    }
+  };
+
+  const cardSwipeGesture = Gesture.Pan()
+    .activeOffsetX([-18, 18])
+    .onUpdate((e) => {
+      swipeX.value = Math.max(-180, Math.min(180, e.translationX));
+    })
+    .onEnd((e) => {
+      if (e.translationX > 95) {
+        runOnJS(handleSwipeDecision)("right");
+      } else if (e.translationX < -95) {
+        runOnJS(handleSwipeDecision)("left");
+      }
+      swipeX.value = withSpring(0, motionSpring.tactile);
+    });
+
+  return (
+    <Screen
+      scroll
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+      header={
+        <AppHeader
+          overline="RECALL DECK"
+          title="Study Vault"
+          subtitle={`${items.length} cards · ${masteredCount} mastered (offline)`}
+          rightSlot={
+            <PrimaryButton
+              title="Add"
+              pill
+              size="sm"
+              icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.4} />}
+              onPress={openCreate}
+            />
+          }
+        />
+      }
+    >
       <View style={styles.actionBar}>
-        <Button
+        <PrimaryButton
           title={`Practice (${filtered.length})`}
+          pill
           size="sm"
-          icon={<Play size={14} color="#fff" />}
+          icon={<Play size={13} color="#FFFFFF" fill="#FFFFFF" />}
           onPress={startPractice}
           style={styles.flex2}
         />
-        <Button
+        <SecondaryButton
           title="Import"
+          pill
           size="sm"
-          variant="secondary"
-          icon={<Upload size={14} color={colors.cyan} />}
+          icon={<Upload size={13} color={colors.cyan} />}
           onPress={handleImport}
           style={styles.flex1}
         />
-        <Button
+        <SecondaryButton
           title="Export"
+          pill
           size="sm"
-          variant="secondary"
-          icon={<Download size={14} color={colors.violetBright} />}
+          icon={<Download size={13} color={colors.violetBright} />}
           onPress={handleExport}
           style={styles.flex1}
         />
       </View>
 
-      <Input
-        placeholder="Search questions, formulas, answers..."
+      <GlassInput
+        placeholder="Search formulas, concepts, mistakes..."
         value={search}
         onChangeText={setSearch}
-        leftIcon={<Search size={16} color={colors.textMuted} />}
+        leftIcon={<Search size={16} color={colors.textSubtle} />}
         rightSlot={
           search ? (
             <Pressable
@@ -372,8 +437,22 @@ export default function VaultScreen() {
         }
       />
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
-        <Chip label="All" selected={catFilter === "all"} onPress={() => setCatFilter("all")} />
+      <SegmentedRail<"all" | "learning" | "mastered">
+        value={statusFilter}
+        onChange={setStatusFilter}
+        options={[
+          { value: "all", label: "All", count: items.length },
+          { value: "learning", label: "Review", count: items.length - masteredCount },
+          { value: "mastered", label: "Mastered", count: masteredCount },
+        ]}
+      />
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipsScroll}
+      >
+        <Chip label="All Decks" selected={catFilter === "all"} onPress={() => setCatFilter("all")} />
         {CATEGORIES.map((c) => (
           <Chip
             key={c.value}
@@ -382,34 +461,26 @@ export default function VaultScreen() {
             onPress={() => setCatFilter(c.value)}
           />
         ))}
-        <Chip
-          label="Learning"
-          selected={statusFilter === "learning"}
-          onPress={() =>
-            setStatusFilter(statusFilter === "learning" ? "all" : "learning")
-          }
-        />
-        <Chip
-          label="Mastered"
-          selected={statusFilter === "mastered"}
-          onPress={() =>
-            setStatusFilter(statusFilter === "mastered" ? "all" : "mastered")
-          }
-        />
       </ScrollView>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Layers size={24} color={colors.emeraldBright} />}
-          title="Your Study Vault is empty"
-          description="Store formulas, key concepts, and tricky mistakes. Revise with true 3D flip recall cards."
+          title="Study Vault is empty"
+          description="Save formulas, tricky concepts, and exam mistakes. Practice offline with true 3D flip cards."
           actionLabel="Create First Card"
           onAction={openCreate}
         />
       ) : (
         <View style={styles.list}>
           {filtered.map((item) => (
-            <GlassCard key={item.id} style={styles.card}>
+            <GlassSurface
+              key={item.id}
+              material="obsidian"
+              borderRadius={radius.xl}
+              blurIntensity={0}
+              contentStyle={styles.cardInner}
+            >
               <View style={styles.cardTop}>
                 <View style={styles.badgeRow}>
                   <Badge
@@ -423,12 +494,16 @@ export default function VaultScreen() {
                     }
                   />
                   <Badge label={item.subjectName} variant="neutral" />
-                  {item.mastered ? (
-                    <Badge label="Mastered" variant="emerald" />
-                  ) : null}
+                  {item.mastered ? <Badge label="Mastered" variant="emerald" /> : null}
                 </View>
                 <View style={styles.iconActions}>
-                  <Pressable onPress={() => toggleMastery(item.id)} hitSlop={8}>
+                  <Pressable
+                    onPress={() => {
+                      haptic.tick();
+                      setCardMastered(item.id, !item.mastered);
+                    }}
+                    hitSlop={8}
+                  >
                     <CheckCircle2
                       size={17}
                       color={item.mastered ? colors.emeraldBright : colors.textSubtle}
@@ -446,19 +521,19 @@ export default function VaultScreen() {
               <Text style={styles.backText} numberOfLines={3}>
                 {item.back}
               </Text>
-            </GlassCard>
+            </GlassSurface>
           ))}
         </View>
       )}
 
-      {/* Editor Sheet (Single + Bulk) */}
+      {/* Editor Sheet */}
       <BottomSheet
         visible={editorOpen}
         onClose={() => setEditorOpen(false)}
         title={editing ? "Edit Flashcard" : "Add to Study Vault"}
         subtitle="Stored privately on your phone · exportable as JSON"
         footer={
-          <Button
+          <PrimaryButton
             title={
               editing
                 ? "Save Changes"
@@ -466,6 +541,7 @@ export default function VaultScreen() {
                   ? "Import Cards"
                   : "Save Card"
             }
+            pill
             onPress={handleSave}
             size="lg"
             fullWidth
@@ -518,7 +594,7 @@ export default function VaultScreen() {
         </View>
 
         {editorMode === "bulk" && !editing ? (
-          <Input
+          <GlassInput
             label="Paste one card per line (Front :: Back)"
             placeholder={"Gauss Law :: Φ = q_enclosed / ε₀\nDerivative of sin x :: cos x"}
             value={bulkRaw}
@@ -528,14 +604,14 @@ export default function VaultScreen() {
           />
         ) : (
           <>
-            <Input
+            <GlassInput
               label="Front (Question / Trigger)"
               placeholder="Work-Energy Theorem"
               value={front}
               onChangeText={setFront}
               multiline
             />
-            <Input
+            <GlassInput
               label="Back (Answer / Formula / Solution)"
               placeholder="W_net = ΔK = ½mv² − ½mu²"
               value={back}
@@ -546,92 +622,108 @@ export default function VaultScreen() {
         )}
       </BottomSheet>
 
-      {/* True 3D Y-Axis Flip Flashcard Modal */}
+      {/* True 3D Flip + Confidence Swipe Modal */}
       <Modal
         visible={Boolean(deckIds && activeDeckCard)}
-        animationType="slide"
+        animationType="fade"
         statusBarTranslucent
         onRequestClose={() => setDeckIds(null)}
       >
-        <View style={styles.deckRoot}>
-          <View style={styles.deckHeader}>
-            <Text style={styles.deckCounter}>
-              Card {cardIndex + 1} of {deckIds?.length ?? 0}
-            </Text>
-            <Pressable
-              onPress={() => setDeckIds(null)}
-              accessibilityLabel="Close flashcards"
-              hitSlop={10}
-              style={styles.closeOrb}
-            >
-              <X size={20} color={colors.textPrimary} />
-            </Pressable>
-          </View>
-
-          {activeDeckCard ? (
-            <View style={styles.flipStage}>
-              <Pressable
-                onPress={() => setIsFlipped((v) => !v)}
-                style={styles.flipTouchable}
-                accessibilityRole="button"
-                accessibilityLabel="Flip flashcard"
-              >
-                {/* Front Face */}
-                <Animated.View style={[styles.flipFace, styles.faceFront, frontAnimStyle]}>
-                  <Badge label={activeDeckCard.category.toUpperCase()} variant="cyan" />
-                  <Text style={styles.flipMainText}>{activeDeckCard.front}</Text>
-                  <View style={styles.tapHintRow}>
-                    <RotateCw size={14} color={colors.textMuted} />
-                    <Text style={styles.tapHint}>Tap to reveal answer</Text>
-                  </View>
-                </Animated.View>
-
-                {/* Back Face */}
-                <Animated.View style={[styles.flipFace, styles.faceBack, backAnimStyle]}>
-                  <Badge label="ANSWER" variant="emerald" />
-                  <Text style={styles.flipMainText}>{activeDeckCard.back}</Text>
-                  <Text style={styles.tapHint}>{activeDeckCard.subjectName}</Text>
-                </Animated.View>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {activeDeckCard ? (
-            <View style={styles.deckControls}>
-              <Button
-                title={activeDeckCard.mastered ? "Mastered ✓" : "Mark Mastered"}
-                variant={activeDeckCard.mastered ? "emerald" : "outline"}
-                onPress={() => toggleMastery(activeDeckCard.id)}
-                fullWidth
-              />
-              <View style={styles.navRow}>
-                <Button
-                  title="Prev"
-                  variant="secondary"
-                  icon={<ChevronLeft size={18} color={colors.textPrimary} />}
-                  disabled={cardIndex === 0}
-                  onPress={() => {
-                    setIsFlipped(false);
-                    setCardIndex((i) => Math.max(0, i - 1));
-                  }}
-                  style={styles.flex1}
-                />
-                <Button
-                  title="Next"
-                  rightIcon={<ChevronRight size={18} color="#fff" />}
-                  disabled={!deckIds || cardIndex >= deckIds.length - 1}
-                  onPress={() => {
-                    setIsFlipped(false);
-                    setCardIndex((i) =>
-                      deckIds ? Math.min(deckIds.length - 1, i + 1) : i,
-                    );
-                  }}
-                  style={styles.flex1}
-                />
+        <GestureHandlerRootView style={styles.flex1}>
+          <AuroraBackdrop intensity="focus">
+            <View style={styles.deckRoot}>
+              <View style={styles.deckHeader}>
+                <View>
+                  <Text style={styles.deckOverline}>FLASHCARD SESSION</Text>
+                  <Text style={styles.deckCounter}>
+                    Card {cardIndex + 1} of {deckIds?.length ?? 0}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setDeckIds(null)}
+                  accessibilityLabel="Close flashcards"
+                  hitSlop={10}
+                  style={styles.closeOrb}
+                >
+                  <X size={19} color={colors.textPrimary} />
+                </Pressable>
               </View>
+
+              {activeDeckCard ? (
+                <View style={styles.flipStage}>
+                  <GestureDetector gesture={cardSwipeGesture}>
+                    <Animated.View style={[styles.flipTouchable, swipeStyle]}>
+                      <Pressable
+                        onPress={() => {
+                          haptic.tick();
+                          setIsFlipped((v) => !v);
+                        }}
+                        style={styles.flex1}
+                        accessibilityRole="button"
+                        accessibilityLabel="Flip flashcard"
+                      >
+                        <Animated.View style={[styles.flipFace, styles.faceFront, frontAnimStyle]}>
+                          <Badge label={activeDeckCard.category.toUpperCase()} variant="cyan" />
+                          <Text style={styles.flipMainText}>{activeDeckCard.front}</Text>
+                          <View style={styles.tapHintRow}>
+                            <RotateCw size={13} color={colors.textMuted} />
+                            <Text style={styles.tapHint}>Tap to flip · Swipe left/right</Text>
+                          </View>
+                        </Animated.View>
+
+                        <Animated.View style={[styles.flipFace, styles.faceBack, backAnimStyle]}>
+                          <Badge label="ANSWER" variant="emerald" />
+                          <Text style={styles.flipMainText}>{activeDeckCard.back}</Text>
+                          <Text style={styles.tapHint}>{activeDeckCard.subjectName}</Text>
+                        </Animated.View>
+                      </Pressable>
+                    </Animated.View>
+                  </GestureDetector>
+                </View>
+              ) : null}
+
+              {activeDeckCard ? (
+                <View style={styles.deckControls}>
+                  <View style={styles.navRow}>
+                    <SecondaryButton
+                      title="Review Again"
+                      pill
+                      onPress={() => handleSwipeDecision("left")}
+                      style={styles.flex1}
+                    />
+                    <Button
+                      title={activeDeckCard.mastered ? "Mastered ✓" : "Mastered"}
+                      pill
+                      variant={activeDeckCard.mastered ? "emerald" : "primary"}
+                      onPress={() => handleSwipeDecision("right")}
+                      style={styles.flex1}
+                    />
+                  </View>
+                  <View style={styles.navRow}>
+                    <SecondaryButton
+                      title="Prev"
+                      pill
+                      size="sm"
+                      icon={<ChevronLeft size={16} color={colors.textPrimary} />}
+                      disabled={cardIndex === 0}
+                      onPress={() => advanceDeck(-1)}
+                      style={styles.flex1}
+                    />
+                    <SecondaryButton
+                      title="Next"
+                      pill
+                      size="sm"
+                      rightIcon={<ChevronRight size={16} color={colors.textPrimary} />}
+                      disabled={!deckIds || cardIndex >= deckIds.length - 1}
+                      onPress={() => advanceDeck(1)}
+                      style={styles.flex1}
+                    />
+                  </View>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-        </View>
+          </AuroraBackdrop>
+        </GestureHandlerRootView>
       </Modal>
 
       <ConfirmDialog
@@ -652,44 +744,73 @@ export default function VaultScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingBottom: spacing.xxxl },
+  content: { gap: spacing.md + 2, paddingBottom: spacing.xxxl },
   actionBar: { flexDirection: "row", gap: 8 },
   flex1: { flex: 1 },
   flex2: { flex: 1.5 },
   chipsScroll: { gap: 8, paddingVertical: 2 },
   list: { gap: 10 },
-  card: { gap: 8 },
+  cardInner: { padding: 16, gap: 8 },
   cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, flex: 1 },
   iconActions: { flexDirection: "row", gap: 12, alignItems: "center" },
-  frontText: { fontSize: 15, fontWeight: "700", color: colors.textPrimary, lineHeight: 21 },
-  backText: { fontSize: 13, color: colors.textSecondary, lineHeight: 19 },
+  frontText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+    lineHeight: 21,
+  },
+  backText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 19,
+  },
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   fieldGroup: { gap: 8 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
   deckRoot: {
     flex: 1,
-    backgroundColor: colors.canvas,
     paddingHorizontal: spacing.xl,
-    paddingTop: 54,
-    paddingBottom: 34,
+    paddingTop: 58,
+    paddingBottom: 38,
     justifyContent: "space-between",
   },
   deckHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  deckCounter: { fontSize: 15, fontWeight: "700", color: colors.textSecondary },
+  deckOverline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.cyan,
+    letterSpacing: 1.3,
+  },
+  deckCounter: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 18,
+    color: colors.textPrimary,
+    fontVariant: ["tabular-nums"],
+  },
   closeOrb: {
     width: 40,
     height: 40,
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
   flipStage: { flex: 1, justifyContent: "center", alignItems: "center" },
-  flipTouchable: { width: "100%", height: 340, position: "relative" },
+  flipTouchable: { width: "100%", height: 348, position: "relative" },
   flipFace: {
     position: "absolute",
-    inset: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: radius.xxl,
     borderWidth: 1,
     padding: spacing.xxl,
@@ -697,22 +818,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   faceFront: {
-    backgroundColor: "#0F1733",
+    backgroundColor: "rgba(15, 22, 44, 0.92)",
     borderColor: colors.borderStrong,
   },
   faceBack: {
-    backgroundColor: "#0B2527",
-    borderColor: "rgba(16, 185, 129, 0.42)",
+    backgroundColor: "rgba(10, 32, 34, 0.92)",
+    borderColor: "rgba(16, 185, 129, 0.38)",
   },
   flipMainText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 21,
-    fontWeight: "700",
     color: colors.textPrimary,
     textAlign: "center",
     lineHeight: 30,
+    letterSpacing: -0.3,
   },
   tapHintRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  tapHint: { fontSize: 12, color: colors.textMuted, fontWeight: "600" },
-  deckControls: { gap: 12 },
+  tapHint: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  deckControls: { gap: 10 },
   navRow: { flexDirection: "row", gap: 10 },
 });

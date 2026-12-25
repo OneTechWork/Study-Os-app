@@ -1,7 +1,9 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Animated from "react-native-reanimated";
 import {
+  ArrowUpRight,
   BarChart3,
   Bell,
   BookOpen,
@@ -12,89 +14,75 @@ import {
   Settings,
   Share2,
   Sparkles,
-  UserCircle2,
 } from "lucide-react-native";
-import { Badge, GlassCard, Screen } from "@/components/ui";
+import {
+  Badge,
+  GlassCard,
+  GlassDivider,
+  Screen,
+  SyncBadge,
+} from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
-import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
 import { getInitials } from "@/lib/date-utils";
-
-interface HubItem {
-  title: string;
-  subtitle: string;
-  route:
-    | "/subjects"
-    | "/exams"
-    | "/analytics"
-    | "/vault"
-    | "/notifications"
-    | "/profile"
-    | "/settings"
-    | "/smart-plan"
-    | "/share-card";
-  icon: typeof BookOpen;
-  color: string;
-  bg: string;
-  badge?: string;
-}
+import { enterSection } from "@/theme/motion";
+import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export default function HubScreen() {
   const { profile } = useAuth();
+  const { isReducedMotion } = useMotion();
   const { subjects, analytics, unreadCount } = useWorkspace();
   const avatarPalette = SUBJECT_PALETTES[profile?.avatarColor ?? "violet"];
+  const linkedInst = profile?.connectedInstitutes[0] ?? null;
 
-  const academicModules: HubItem[] = [
+  const bentoItems = [
     {
       title: "Subjects",
-      subtitle: `${subjects.length} tracked · weekly hour targets`,
-      route: "/subjects",
+      metric: `${subjects.length}`,
+      caption: "Weekly targets",
+      route: "/subjects" as const,
       icon: BookOpen,
-      color: colors.violetBright,
-      bg: colors.violetSoft,
+      accent: colors.violetBright,
+      soft: colors.violetSofter,
     },
     {
-      title: "Exams & Syllabus",
-      subtitle: `${analytics.upcomingExamsCount} upcoming · ${analytics.averageExamReadiness}% avg ready`,
-      route: "/exams",
+      title: "Exams",
+      metric: `${analytics.upcomingExamsCount}`,
+      caption: `${analytics.averageExamReadiness}% ready`,
+      route: "/exams" as const,
       icon: GraduationCap,
-      color: colors.amberBright,
-      bg: colors.amberSoft,
+      accent: colors.amberBright,
+      soft: colors.amberSoft,
     },
     {
-      title: "Deep Analytics",
-      subtitle: `${analytics.studyStreakDays}d streak · 90-day insights`,
-      route: "/analytics",
+      title: "Analytics",
+      metric: `${analytics.studyStreakDays}d`,
+      caption: "90-day insights",
+      route: "/analytics" as const,
       icon: BarChart3,
-      color: colors.cyan,
-      bg: colors.cyanSoft,
+      accent: colors.cyan,
+      soft: colors.cyanSofter,
     },
     {
       title: "Study Vault",
-      subtitle: "Formulas, mistakes & 3D flashcards",
-      route: "/vault",
+      metric: "3D",
+      caption: "Recall cards",
+      route: "/vault" as const,
       icon: Layers,
-      color: colors.emeraldBright,
-      bg: colors.emeraldSoft,
+      accent: colors.emeraldBright,
+      soft: colors.emeraldSoft,
     },
   ];
 
-  const toolsModules: HubItem[] = [
-    {
-      title: "Smart Study Plan",
-      subtitle: "Auto-schedule your next study blocks",
-      route: "/smart-plan",
-      icon: Sparkles,
-      color: colors.cyan,
-      bg: colors.cyanSoft,
-    },
+  const listRows = [
     {
       title: "Share Study Card",
-      subtitle: "Export your proof-of-work streak PNG",
-      route: "/share-card",
+      subtitle: "Export your proof-of-work streak graphic",
+      route: "/share-card" as const,
       icon: Share2,
       color: colors.violetBright,
-      bg: colors.violetSoft,
     },
     {
       title: "Notifications",
@@ -102,148 +90,309 @@ export default function HubScreen() {
         unreadCount > 0
           ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}`
           : "All caught up",
-      route: "/notifications",
+      route: "/notifications" as const,
       icon: Bell,
       color: colors.roseBright,
-      bg: colors.roseSoft,
       badge: unreadCount > 0 ? String(unreadCount) : undefined,
     },
-  ];
-
-  const accountModules: HubItem[] = [
     {
       title: "Profile & Coaching Sync",
       subtitle: profile?.studentSyncKey
-        ? `Key: ${profile.studentSyncKey}`
+        ? `Sync Key: ${profile.studentSyncKey}`
         : "Sync key & institute links",
-      route: "/profile",
+      route: "/profile" as const,
       icon: Link2,
       color: colors.cyan,
-      bg: colors.cyanSoft,
     },
     {
       title: "Settings",
-      subtitle: "Goals, timer, alerts, security & data",
-      route: "/settings",
+      subtitle: "Goals, focus, motion, alerts & data",
+      route: "/settings" as const,
       icon: Settings,
       color: colors.textSecondary,
-      bg: "rgba(255,255,255,0.07)",
     },
   ];
 
-  const renderGroup = (title: string, items: HubItem[]) => (
-    <View style={styles.group}>
-      <Text style={styles.groupLabel}>{title}</Text>
-      <View style={styles.list}>
-        {items.map((item) => {
+  return (
+    <Screen
+      scroll
+      provideBlurTarget
+      bottomInsetSpace={spacing.dockClearance + 12}
+      contentContainerStyle={styles.content}
+    >
+      <Animated.View entering={enterSection(0, isReducedMotion)} style={styles.header}>
+        <Text style={styles.overline}>WORKSPACE</Text>
+        <Text style={styles.title}>Study Hub</Text>
+      </Animated.View>
+
+      {/* Profile Hero Strip */}
+      <Animated.View entering={enterSection(1, isReducedMotion)}>
+        <GlassCard
+          material="aurora"
+          borderRadius={radius.xl}
+          onPress={() => router.push("/profile")}
+          style={styles.profileCard}
+        >
+          <View
+            style={[
+              styles.avatar,
+              {
+                backgroundColor: avatarPalette.soft,
+                borderColor: avatarPalette.border,
+              },
+            ]}
+          >
+            <Text style={[styles.avatarText, { color: avatarPalette.bright }]}>
+              {getInitials(profile?.fullName || "SO")}
+            </Text>
+          </View>
+          <View style={styles.flex1}>
+            <Text style={styles.profileName} numberOfLines={1}>
+              {profile?.fullName || "Student"}
+            </Text>
+            <Text style={styles.profileMeta} numberOfLines={1}>
+              {[profile?.className, profile?.streamOrBoard, profile?.academicYear]
+                .filter(Boolean)
+                .join(" · ") || profile?.email}
+            </Text>
+          </View>
+          {linkedInst ? (
+            <SyncBadge compact label="Synced" />
+          ) : (
+            <ChevronRight size={18} color={colors.textSubtle} />
+          )}
+        </GlassCard>
+      </Animated.View>
+
+      {/* Wide Featured Bento Tile — Smart Plan */}
+      <Animated.View entering={enterSection(2, isReducedMotion)}>
+        <GlassCard
+          material="crystal"
+          borderRadius={radius.xl}
+          onPress={() => router.push("/smart-plan")}
+          style={styles.featuredCard}
+        >
+          <View style={styles.featuredIcon}>
+            <Sparkles size={20} color={colors.cyan} />
+          </View>
+          <View style={styles.flex1}>
+            <Text style={styles.featuredOverline}>INTELLIGENCE</Text>
+            <Text style={styles.featuredTitle}>Smart Study Plan</Text>
+            <Text style={styles.featuredSub}>
+              Build a balanced session plan from exams, weak subjects & pending tasks.
+            </Text>
+          </View>
+          <ArrowUpRight size={18} color={colors.cyan} />
+        </GlassCard>
+      </Animated.View>
+
+      {/* 2x2 Asymmetric Bento Grid */}
+      <Animated.View entering={enterSection(3, isReducedMotion)} style={styles.bentoGrid}>
+        {bentoItems.map((item) => {
           const Icon = item.icon;
           return (
             <GlassCard
               key={item.route}
+              material="obsidian"
+              borderRadius={radius.xl}
               onPress={() => router.push(item.route)}
-              style={styles.rowCard}
+              style={styles.bentoTile}
             >
-              <View style={[styles.iconBox, { backgroundColor: item.bg }]}>
-                <Icon size={20} color={item.color} />
-              </View>
-              <View style={styles.rowText}>
-                <Text style={styles.rowTitle}>{item.title}</Text>
-                <Text style={styles.rowSub} numberOfLines={1}>
-                  {item.subtitle}
+              <View style={styles.bentoTop}>
+                <View style={[styles.bentoIcon, { backgroundColor: item.soft }]}>
+                  <Icon size={18} color={item.accent} />
+                </View>
+                <Text style={[styles.bentoMetric, { color: item.accent }]}>
+                  {item.metric}
                 </Text>
               </View>
-              {item.badge ? <Badge label={item.badge} variant="rose" /> : null}
-              <ChevronRight size={18} color={colors.textSubtle} />
+              <View style={styles.bentoBottom}>
+                <Text style={styles.bentoTitle}>{item.title}</Text>
+                <Text style={styles.bentoCaption}>{item.caption}</Text>
+              </View>
             </GlassCard>
           );
         })}
-      </View>
-    </View>
-  );
+      </Animated.View>
 
-  return (
-    <Screen scroll bottomInsetSpace={112} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Study Hub</Text>
-        <Text style={styles.subtitle}>All student tools & workspace modules</Text>
-      </View>
-
-      {/* Compact Student Profile Card */}
-      <GlassCard
-        variant="highlight"
-        onPress={() => router.push("/profile")}
-        style={styles.profileCard}
-      >
-        <View
-          style={[
-            styles.avatar,
-            { backgroundColor: avatarPalette.soft, borderColor: avatarPalette.border },
-          ]}
-        >
-          <Text style={[styles.avatarText, { color: avatarPalette.bright }]}>
-            {getInitials(profile?.fullName || "SO")}
-          </Text>
+      {/* Open Hairline System Rows */}
+      <Animated.View entering={enterSection(4, isReducedMotion)} style={styles.section}>
+        <Text style={styles.groupLabel}>SYSTEM & PREFERENCES</Text>
+        <View style={styles.list}>
+          {listRows.map((row, idx) => {
+            const Icon = row.icon;
+            return (
+              <View key={row.route}>
+                <Pressable
+                  onPress={() => router.push(row.route)}
+                  style={({ pressed }) => [
+                    styles.listRow,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <Icon size={18} color={row.color} strokeWidth={1.9} />
+                  <View style={styles.flex1}>
+                    <Text style={styles.rowTitle}>{row.title}</Text>
+                    <Text style={styles.rowSub} numberOfLines={1}>
+                      {row.subtitle}
+                    </Text>
+                  </View>
+                  {row.badge ? <Badge label={row.badge} variant="rose" /> : null}
+                  <ChevronRight size={16} color={colors.textSubtle} />
+                </Pressable>
+                {idx < listRows.length - 1 ? <GlassDivider inset={30} /> : null}
+              </View>
+            );
+          })}
         </View>
-        <View style={styles.rowText}>
-          <Text style={styles.profileName} numberOfLines={1}>
-            {profile?.fullName || "Student"}
-          </Text>
-          <Text style={styles.profileMeta} numberOfLines={1}>
-            {[profile?.className, profile?.streamOrBoard, profile?.academicYear]
-              .filter(Boolean)
-              .join(" · ") || profile?.email}
-          </Text>
-        </View>
-        <UserCircle2 size={20} color={colors.violetBright} />
-      </GlassCard>
-
-      {renderGroup("ACADEMIC WORKSPACE", academicModules)}
-      {renderGroup("SMART TOOLS", toolsModules)}
-      {renderGroup("ACCOUNT & SYNC", accountModules)}
+      </Animated.View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.lg, paddingTop: spacing.md },
+  content: { gap: spacing.lg, paddingTop: spacing.xs },
   header: { gap: 2 },
-  title: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.6 },
-  subtitle: { fontSize: 13, color: colors.textMuted },
-  profileCard: { flexDirection: "row", alignItems: "center", gap: 12 },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.cyan,
+    letterSpacing: 1.3,
   },
-  avatarText: { fontSize: 16, fontWeight: "800" },
-  profileName: { fontSize: 16, fontWeight: "700", color: colors.textPrimary },
-  profileMeta: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
-  group: { gap: 8 },
-  groupLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: colors.textSubtle,
-    letterSpacing: 1,
-    paddingLeft: 4,
+  title: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 28,
+    lineHeight: 33,
+    color: colors.textPrimary,
+    letterSpacing: -0.7,
   },
-  list: { gap: 8 },
-  rowCard: {
+  flex1: { flex: 1, gap: 2 },
+  profileCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 13,
+    padding: 15,
   },
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.md,
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
-  rowText: { flex: 1, gap: 1 },
-  rowTitle: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
-  rowSub: { fontSize: 12, color: colors.textMuted },
+  avatarText: { fontFamily: FONT_FAMILY.bold, fontSize: 16 },
+  profileName: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  profileMeta: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  featuredCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 16,
+  },
+  featuredIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: colors.cyanSoft,
+    borderWidth: 1,
+    borderColor: colors.borderCyan,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  featuredOverline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 9.5,
+    color: colors.cyan,
+    letterSpacing: 1.2,
+  },
+  featuredTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  featuredSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    lineHeight: 17,
+  },
+  bentoGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  bentoTile: {
+    width: "48.4%",
+    padding: 16,
+    gap: 18,
+  },
+  bentoTop: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+  },
+  bentoIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bentoMetric: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 20,
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.5,
+  },
+  bentoBottom: { gap: 2 },
+  bentoTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  bentoCaption: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  section: { gap: 8, marginTop: 2 },
+  groupLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.textSubtle,
+    letterSpacing: 1.25,
+  },
+  list: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+  },
+  listRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+  },
+  rowTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14.5,
+    color: colors.textPrimary,
+  },
+  rowSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
 });

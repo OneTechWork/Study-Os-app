@@ -2,117 +2,130 @@ import React from "react";
 import {
   Pressable,
   StyleSheet,
-  View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import * as Haptics from "expo-haptics";
-import { colors, radius, shadows, spacing } from "@/theme/tokens";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { useMotion } from "@/context/MotionContext";
+import { haptic, motionSpring } from "@/theme/motion";
+import { radius, spacing } from "@/theme/tokens";
+import { GlassSurface, type GlassMaterial } from "./GlassSurface";
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+type LegacyVariant = "default" | "sub" | "highlight" | "danger" | "emerald";
 
 interface GlassCardProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-  variant?: "default" | "sub" | "highlight" | "danger" | "emerald";
+  variant?: LegacyVariant;
+  material?: GlassMaterial;
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
   noPadding?: boolean;
+  borderRadius?: number;
+  blurIntensity?: number;
+}
+
+function resolveMaterial(
+  variant?: LegacyVariant,
+  material?: GlassMaterial,
+): GlassMaterial {
+  if (material) return material;
+  switch (variant) {
+    case "sub":
+      return "obsidian";
+    case "highlight":
+      return "aurora";
+    case "danger":
+      return "danger";
+    case "emerald":
+      return "emerald";
+    default:
+      return "obsidian";
+  }
 }
 
 export function GlassCard({
   children,
   style,
   variant = "default",
+  material,
   onPress,
   disabled = false,
   accessibilityLabel,
   noPadding = false,
+  borderRadius = radius.lg,
+  blurIntensity,
 }: GlassCardProps) {
-  const variantStyle =
-    variant === "sub"
-      ? styles.sub
-      : variant === "highlight"
-        ? styles.highlight
-        : variant === "danger"
-          ? styles.danger
-          : variant === "emerald"
-            ? styles.emerald
-            : styles.default;
+  const { isReducedMotion } = useMotion();
+  const pressed = useSharedValue(0);
+  const resolvedMaterial = resolveMaterial(variant, material);
 
-  if (onPress) {
-    return (
-      <Pressable
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        onPress={() => {
-          Haptics.selectionAsync().catch(() => undefined);
-          onPress();
-        }}
-        style={({ pressed }) => [
-          styles.base,
-          !noPadding && styles.padding,
-          variantStyle,
-          pressed && styles.pressed,
-          disabled && styles.disabled,
-          style,
-        ]}
-      >
-        {children}
-      </Pressable>
-    );
-  }
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: isReducedMotion ? 1 : 1 - pressed.value * 0.02,
+      },
+    ],
+    opacity: 1 - pressed.value * 0.08,
+  }));
 
-  return (
-    <View
+  const surface = (
+    <GlassSurface
+      material={resolvedMaterial}
+      borderRadius={borderRadius}
+      blurIntensity={blurIntensity}
       style={[
-        styles.base,
         !noPadding && styles.padding,
-        variantStyle,
-        style,
+        disabled && styles.disabled,
+        !onPress && style,
       ]}
     >
       {children}
-    </View>
+    </GlassSurface>
+  );
+
+  if (!onPress) {
+    return surface;
+  }
+
+  return (
+    <AnimatedPressable
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPressIn={() => {
+        pressed.value = isReducedMotion
+          ? 1
+          : withSpring(1, motionSpring.tactile);
+      }}
+      onPressOut={() => {
+        pressed.value = isReducedMotion
+          ? 0
+          : withSpring(0, motionSpring.tactile);
+      }}
+      onPress={() => {
+        haptic.tick();
+        onPress();
+      }}
+      style={[animatedStyle, style]}
+    >
+      {surface}
+    </AnimatedPressable>
   );
 }
 
 const styles = StyleSheet.create({
-  base: {
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    overflow: "hidden",
-  },
   padding: {
     padding: spacing.lg,
   },
-  default: {
-    backgroundColor: colors.surfaceCard,
-    borderColor: colors.border,
-    ...shadows.card,
-  },
-  sub: {
-    backgroundColor: colors.surfaceSubcard,
-    borderColor: colors.borderSubtle,
-  },
-  highlight: {
-    backgroundColor: "rgba(25, 22, 62, 0.90)",
-    borderColor: colors.borderStrong,
-    ...shadows.glowViolet,
-  },
-  danger: {
-    backgroundColor: "rgba(48, 15, 31, 0.78)",
-    borderColor: "rgba(244, 63, 94, 0.35)",
-  },
-  emerald: {
-    backgroundColor: "rgba(9, 38, 36, 0.76)",
-    borderColor: "rgba(16, 185, 129, 0.32)",
-  },
-  pressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.985 }],
-  },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.48,
   },
 });

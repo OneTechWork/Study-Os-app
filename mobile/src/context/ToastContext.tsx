@@ -8,10 +8,13 @@ import React, {
   useState,
 } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, { FadeInUp, FadeOutUp, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react-native";
-import * as Haptics from "expo-haptics";
-import { colors, radius, shadows, spacing } from "@/theme/tokens";
+import { haptic, motionEasing } from "@/theme/motion";
+import { colors, gradients, radius, shadows, spacing } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export type ToastTone = "success" | "error" | "info";
 
@@ -48,17 +51,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (message: string, tone: ToastTone = "success") => {
       const id = nextIdRef.current++;
       if (tone === "error") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
-          () => undefined,
-        );
+        haptic.error();
       } else if (tone === "success") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-          () => undefined,
-        );
+        haptic.success();
+      } else {
+        haptic.tick();
       }
 
       setToasts((prev) => {
-        // Properly clear evicted toast timers (fixing web audit timer leak!)
         const next = [...prev, { id, message, tone }];
         if (next.length > 2) {
           const evicted = next.slice(0, next.length - 2);
@@ -98,31 +98,53 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         style={[styles.host, { top: Math.max(insets.top, 12) + 8 }]}
       >
         {toasts.map((item) => {
+          const accent =
+            item.tone === "error"
+              ? colors.roseBright
+              : item.tone === "info"
+                ? colors.cyan
+                : colors.emeraldBright;
           const borderColor =
             item.tone === "error"
-              ? "rgba(244, 63, 94, 0.45)"
+              ? "rgba(244, 63, 94, 0.36)"
               : item.tone === "info"
-                ? "rgba(34, 211, 238, 0.40)"
-                : "rgba(16, 185, 129, 0.42)";
+                ? "rgba(103, 232, 249, 0.32)"
+                : "rgba(16, 185, 129, 0.34)";
+
           return (
-            <Pressable
+            <Animated.View
               key={item.id}
-              onPress={() => dismiss(item.id)}
-              accessibilityRole="alert"
-              style={[styles.toast, { borderColor }]}
+              entering={FadeInUp.duration(260).easing(motionEasing.calm)}
+              exiting={FadeOutUp.duration(200).easing(motionEasing.exit)}
+              layout={LinearTransition.duration(220)}
             >
-              {item.tone === "error" ? (
-                <AlertCircle size={18} color={colors.roseBright} />
-              ) : item.tone === "info" ? (
-                <Info size={18} color={colors.cyan} />
-              ) : (
-                <CheckCircle2 size={18} color={colors.emeraldBright} />
-              )}
-              <Text style={styles.text} numberOfLines={3}>
-                {item.message}
-              </Text>
-              <X size={15} color={colors.textSubtle} />
-            </Pressable>
+              <Pressable
+                onPress={() => dismiss(item.id)}
+                accessibilityRole="alert"
+                style={[styles.toast, { borderColor }]}
+              >
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={gradients.specularRim}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.topRim}
+                />
+                <View style={[styles.iconPill, { backgroundColor: `${accent}1A` }]}>
+                  {item.tone === "error" ? (
+                    <AlertCircle size={15} color={accent} />
+                  ) : item.tone === "info" ? (
+                    <Info size={15} color={accent} />
+                  ) : (
+                    <CheckCircle2 size={15} color={accent} />
+                  )}
+                </View>
+                <Text style={styles.text} numberOfLines={3}>
+                  {item.message}
+                </Text>
+                <X size={14} color={colors.textSubtle} />
+              </Pressable>
+            </Animated.View>
           );
         })}
       </View>
@@ -150,18 +172,34 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "rgba(11, 19, 43, 0.96)",
+    backgroundColor: "rgba(11, 16, 30, 0.94)",
     borderWidth: 1,
-    borderRadius: radius.md,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    ...shadows.card,
+    borderRadius: radius.pill,
+    paddingVertical: 10,
+    paddingLeft: 10,
+    paddingRight: 14,
+    overflow: "hidden",
+    ...shadows.dock,
+  },
+  topRim: {
+    position: "absolute",
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1,
+  },
+  iconPill: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
   text: {
     flex: 1,
     color: colors.textPrimary,
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 13,
-    fontWeight: "600",
     lineHeight: 18,
   },
 });

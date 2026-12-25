@@ -1,7 +1,23 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import * as Haptics from "expo-haptics";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { useMotion } from "@/context/MotionContext";
+import { haptic, motionSpring } from "@/theme/motion";
 import { colors, radius } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface ChipProps {
   label: string;
@@ -9,6 +25,7 @@ interface ChipProps {
   onPress: () => void;
   dotColor?: string;
   badgeCount?: number;
+  icon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }
@@ -19,26 +36,41 @@ export function Chip({
   onPress,
   dotColor,
   badgeCount,
+  icon,
   style,
   accessibilityLabel,
 }: ChipProps) {
+  const { isReducedMotion } = useMotion();
+  const press = useSharedValue(0);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: isReducedMotion ? 1 : 1 - press.value * 0.04 }],
+  }));
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
       accessibilityLabel={accessibilityLabel ?? label}
+      onPressIn={() => {
+        press.value = isReducedMotion ? 1 : withSpring(1, motionSpring.tactile);
+      }}
+      onPressOut={() => {
+        press.value = isReducedMotion ? 0 : withSpring(0, motionSpring.tactile);
+      }}
       onPress={() => {
-        Haptics.selectionAsync().catch(() => undefined);
+        haptic.tick();
         onPress();
       }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
         selected && styles.selected,
-        pressed && styles.pressed,
+        animStyle,
         style,
       ]}
     >
       {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+      {icon}
       <Text style={[styles.label, selected && styles.labelSelected]}>
         {label}
       </Text>
@@ -49,7 +81,7 @@ export function Chip({
           </Text>
         </View>
       ) : null}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -58,33 +90,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    minHeight: 36,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: "rgba(15, 23, 49, 0.72)",
+    backgroundColor: "rgba(14, 20, 36, 0.72)",
   },
   selected: {
     borderColor: colors.borderStrong,
-    backgroundColor: colors.violetSoft,
-  },
-  pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.97 }],
+    backgroundColor: "rgba(139, 92, 246, 0.16)",
   },
   dot: {
-    width: 7,
-    height: 7,
+    width: 6.5,
+    height: 6.5,
     borderRadius: 4,
   },
   label: {
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 13,
-    fontWeight: "600",
     color: colors.textMuted,
   },
   labelSelected: {
+    fontFamily: FONT_FAMILY.semiBold,
     color: colors.textPrimary,
   },
   countPill: {
@@ -100,11 +129,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.violet,
   },
   countText: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 10,
-    fontWeight: "700",
     color: colors.textSecondary,
+    fontVariant: ["tabular-nums"],
   },
   countTextSelected: {
-    color: colors.textPrimary,
+    color: "#FFFFFF",
   },
 });

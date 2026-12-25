@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
+import Animated from "react-native-reanimated";
 import {
   Building2,
   Copy,
@@ -9,28 +10,37 @@ import {
   Link2,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Unlink,
 } from "lucide-react-native";
 import {
   AppHeader,
   Badge,
-  Button,
   ConfirmDialog,
-  GlassCard,
-  Input,
+  GlassDivider,
+  GlassInput,
+  GlassSurface,
+  PremiumIconButton,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
   SectionHeader,
+  SyncBadge,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { disconnectInstitute, rotateStudentSyncKey } from "@/lib/api";
 import { getInitials } from "@/lib/date-utils";
 import type { ConnectedInstituteSummary } from "@/types";
+import { enterSection, haptic } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export default function ProfileScreen() {
   const { user, profile, refreshProfile } = useAuth();
+  const { isReducedMotion } = useMotion();
   const { analytics, refreshWorkspace } = useWorkspace();
   const { showToast } = useToast();
 
@@ -45,7 +55,8 @@ export default function ProfileScreen() {
   const handleCopyKey = async () => {
     if (!profile?.studentSyncKey) return;
     await Clipboard.setStringAsync(profile.studentSyncKey);
-    showToast("Sync Key copied!", "success");
+    haptic.success();
+    showToast("Sync Key copied", "success");
   };
 
   const handleRotate = async () => {
@@ -58,7 +69,7 @@ export default function ProfileScreen() {
         return;
       }
       await refreshProfile();
-      showToast("Generated a fresh Student Sync Key!", "success");
+      showToast("Generated a fresh Student Sync Key", "success");
     } finally {
       setRotating(false);
     }
@@ -88,175 +99,221 @@ export default function ProfileScreen() {
       }
       setDisconnectTarget(null);
       await Promise.all([refreshProfile(), refreshWorkspace({ silent: true })]);
-      showToast("Disconnected from coaching institute.", "info");
+      showToast("Disconnected from coaching institute", "info");
     } finally {
       setDisconnecting(false);
     }
   };
 
   return (
-    <Screen scroll contentContainerStyle={styles.content}>
-      <AppHeader
-        title="Profile & Sync"
-        subtitle="Identity, Sync Key & coaching connections"
-        rightSlot={
-          <Pressable
-            onPress={() => router.push("/settings")}
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            style={styles.settingsBtn}
-          >
-            <Settings size={18} color={colors.textPrimary} />
-          </Pressable>
-        }
-      />
-
-      {/* Identity Hero */}
-      <GlassCard variant="highlight" style={styles.heroCard}>
-        <View
-          style={[
-            styles.avatar,
-            { backgroundColor: avatarPalette.soft, borderColor: avatarPalette.border },
-          ]}
+    <Screen
+      scroll
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+      header={
+        <AppHeader
+          overline="IDENTITY"
+          title="Profile & Sync"
+          subtitle="Coaching Sync Key & connected institutes"
+          rightSlot={
+            <PremiumIconButton
+              icon={<Settings size={18} color={colors.textPrimary} />}
+              onPress={() => router.push("/settings")}
+              accessibilityLabel="Open settings"
+              size={40}
+              variant="obsidian"
+            />
+          }
+        />
+      }
+    >
+      {/* Editorial Profile Hero */}
+      <Animated.View entering={enterSection(0, isReducedMotion)}>
+        <GlassSurface
+          material="aurora"
+          borderRadius={radius.xxl}
+          blurIntensity={16}
+          contentStyle={styles.heroInner}
         >
-          <Text style={[styles.avatarText, { color: avatarPalette.bright }]}>
-            {getInitials(profile?.fullName || "SO")}
-          </Text>
-        </View>
-        <Text style={styles.name}>{profile?.fullName || "Student"}</Text>
-        <Text style={styles.email}>{profile?.email}</Text>
-        <View style={styles.metaBadges}>
-          {profile?.className ? (
-            <Badge label={profile.className} variant="violet" />
-          ) : null}
-          {profile?.streamOrBoard ? (
-            <Badge label={profile.streamOrBoard} variant="cyan" />
-          ) : null}
-          {profile?.academicYear ? (
-            <Badge label={profile.academicYear} variant="neutral" />
-          ) : null}
-        </View>
-        {profile?.schoolName ? (
-          <Text style={styles.school}>{profile.schoolName}</Text>
-        ) : null}
-        {profile?.bio ? <Text style={styles.bio}>“{profile.bio}”</Text> : null}
-
-        <View style={styles.statsRow}>
-          <View style={styles.statCol}>
-            <Text style={styles.statVal}>{analytics.studyStreakDays}d</Text>
-            <Text style={styles.statLabel}>Streak</Text>
-          </View>
-          <View style={styles.statDiv} />
-          <View style={styles.statCol}>
-            <Text style={styles.statVal}>{analytics.totalSessionsCount}</Text>
-            <Text style={styles.statLabel}>Sessions</Text>
-          </View>
-          <View style={styles.statDiv} />
-          <View style={styles.statCol}>
-            <Text style={styles.statVal}>
-              {profile?.connectedInstitutes.length ?? 0}
+          <View
+            style={[
+              styles.avatar,
+              { backgroundColor: avatarPalette.soft, borderColor: avatarPalette.border },
+            ]}
+          >
+            <Text style={[styles.avatarText, { color: avatarPalette.bright }]}>
+              {getInitials(profile?.fullName || "SO")}
             </Text>
-            <Text style={styles.statLabel}>Institutes</Text>
           </View>
-        </View>
-      </GlassCard>
+          <Text style={styles.name}>{profile?.fullName || "Student"}</Text>
+          <Text style={styles.email}>{profile?.email}</Text>
+          <View style={styles.metaBadges}>
+            {profile?.className ? <Badge label={profile.className} variant="violet" /> : null}
+            {profile?.streamOrBoard ? <Badge label={profile.streamOrBoard} variant="cyan" /> : null}
+            {profile?.academicYear ? <Badge label={profile.academicYear} variant="neutral" /> : null}
+          </View>
+          {profile?.schoolName ? <Text style={styles.school}>{profile.schoolName}</Text> : null}
+          {profile?.bio ? <Text style={styles.bio}>“{profile.bio}”</Text> : null}
 
-      {/* Student Sync Key Card */}
-      <SectionHeader title="Student Sync Key" />
-      <GlassCard style={styles.keyCard}>
-        <View style={styles.keyHeader}>
-          <KeyRound size={18} color={colors.cyan} />
-          <Text style={styles.keyDesc}>
-            Share this key with your coaching teacher to link your timetable,
-            homework, and test syllabus automatically.
-          </Text>
-        </View>
-        <View style={styles.keyBox}>
-          <Text style={styles.keyValue}>
-            {profile?.studentSyncKey || "Not assigned yet"}
-          </Text>
-        </View>
-        <View style={styles.keyActions}>
-          <Button
-            title="Copy Key"
-            size="sm"
-            icon={<Copy size={14} color="#fff" />}
+          <GlassDivider fadeEdges style={styles.heroDivider} />
+
+          <View style={styles.statsRow}>
+            <View style={styles.statCol}>
+              <Text style={styles.statVal}>{analytics.studyStreakDays}d</Text>
+              <Text style={styles.statLabel}>Streak</Text>
+            </View>
+            <View style={styles.statDiv} />
+            <View style={styles.statCol}>
+              <Text style={styles.statVal}>{analytics.totalSessionsCount}</Text>
+              <Text style={styles.statLabel}>Sessions</Text>
+            </View>
+            <View style={styles.statDiv} />
+            <View style={styles.statCol}>
+              <Text style={styles.statVal}>
+                {profile?.connectedInstitutes.length ?? 0}
+              </Text>
+              <Text style={styles.statLabel}>Institutes</Text>
+            </View>
+          </View>
+        </GlassSurface>
+      </Animated.View>
+
+      {/* Connected Coaching Sync Key Card */}
+      <Animated.View entering={enterSection(1, isReducedMotion)} style={styles.section}>
+        <SectionHeader overline="COACHING SYNC" title="Student Sync Key" />
+        <GlassSurface
+          material="crystal"
+          borderRadius={radius.xl}
+          blurIntensity={0}
+          contentStyle={styles.keyInner}
+        >
+          <View style={styles.keyTop}>
+            <KeyRound size={17} color={colors.cyan} />
+            <Text style={styles.keyDesc}>
+              Share with your teacher to receive live timetable, homework & test alerts.
+            </Text>
+          </View>
+
+          <Pressable
             onPress={handleCopyKey}
             disabled={!profile?.studentSyncKey}
-            style={styles.flex1}
-          />
-          <Button
-            title="Rotate"
-            size="sm"
-            variant="secondary"
-            loading={rotating}
-            icon={<RefreshCw size={14} color={colors.textSecondary} />}
-            onPress={handleRotate}
-            style={styles.flex1}
-          />
-        </View>
-      </GlassCard>
+            style={({ pressed }) => [
+              styles.keyPill,
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Text style={styles.keyValue}>
+              {profile?.studentSyncKey || "Not assigned yet"}
+            </Text>
+            {profile?.studentSyncKey ? <Copy size={15} color={colors.cyan} /> : null}
+          </Pressable>
 
-      {/* Join Institute by Invite Code */}
-      <SectionHeader title="Join via Invite Code" />
-      <GlassCard style={styles.joinCard}>
-        <Input
-          label="Coaching Invite Code"
-          placeholder="INST-XXXXXX"
-          value={inviteCode}
-          onChangeText={setInviteCode}
-          autoCapitalize="characters"
-          leftIcon={<Link2 size={16} color={colors.violetBright} />}
-        />
-        <Button
-          title="Preview & Join Institute"
-          variant="outline"
-          onPress={handleOpenJoin}
-          fullWidth
-        />
-      </GlassCard>
+          <View style={styles.privacyRow}>
+            <ShieldCheck size={13} color={colors.emeraldBright} />
+            <Text style={styles.privacyTxt}>
+              Your private Vault cards, notes, and email stay hidden from institutes.
+            </Text>
+          </View>
+
+          <View style={styles.keyActions}>
+            <PrimaryButton
+              title="Copy Key"
+              pill
+              size="sm"
+              icon={<Copy size={14} color="#FFFFFF" />}
+              onPress={handleCopyKey}
+              disabled={!profile?.studentSyncKey}
+              style={styles.flex1}
+            />
+            <SecondaryButton
+              title="Rotate Key"
+              pill
+              size="sm"
+              loading={rotating}
+              icon={<RefreshCw size={14} color={colors.textSecondary} />}
+              onPress={handleRotate}
+              style={styles.flex1}
+            />
+          </View>
+        </GlassSurface>
+      </Animated.View>
+
+      {/* Join Institute via Code */}
+      <View style={styles.section}>
+        <SectionHeader overline="ENROLL" title="Join via Invite Code" />
+        <GlassSurface
+          material="obsidian"
+          borderRadius={radius.xl}
+          blurIntensity={0}
+          contentStyle={styles.joinInner}
+        >
+          <GlassInput
+            label="Coaching Invite Code"
+            placeholder="INST-XXXXXX"
+            value={inviteCode}
+            onChangeText={setInviteCode}
+            autoCapitalize="characters"
+            leftIcon={<Link2 size={16} color={colors.violetBright} />}
+          />
+          <SecondaryButton
+            title="Preview & Join Institute"
+            pill
+            onPress={handleOpenJoin}
+            fullWidth
+          />
+        </GlassSurface>
+      </View>
 
       {/* Connected Institutes */}
-      <SectionHeader
-        title={`Connected Institutes (${profile?.connectedInstitutes.length ?? 0})`}
-      />
-      {(profile?.connectedInstitutes ?? []).length === 0 ? (
-        <GlassCard variant="sub">
+      <View style={styles.section}>
+        <SectionHeader
+          overline="ACTIVE LINKS"
+          title={`Connected Institutes (${profile?.connectedInstitutes.length ?? 0})`}
+        />
+        {(profile?.connectedInstitutes ?? []).length === 0 ? (
           <Text style={styles.emptyText}>
-            No coaching institutes linked yet. Share your SOS Sync Key or enter
-            an invite code above.
+            No coaching institutes linked yet. Share your Sync Key above or enter an invite code.
           </Text>
-        </GlassCard>
-      ) : (
-        <View style={styles.instList}>
-          {profile!.connectedInstitutes.map((inst) => (
-            <GlassCard key={inst.id} style={styles.instCard}>
-              <View style={styles.instIcon}>
-                <Building2 size={20} color={colors.cyan} />
+        ) : (
+          <View style={styles.instList}>
+            {profile!.connectedInstitutes.map((inst, idx) => (
+              <View key={inst.id}>
+                <View style={styles.instRow}>
+                  <View style={styles.instIcon}>
+                    <Building2 size={18} color={colors.cyan} />
+                  </View>
+                  <View style={styles.flex1}>
+                    <View style={styles.instTitleRow}>
+                      <Text style={styles.instName}>{inst.instituteName}</Text>
+                      <SyncBadge compact label="Live" />
+                    </View>
+                    <Text style={styles.instMeta}>
+                      {[inst.city, inst.rollNo ? `Roll #${inst.rollNo}` : null]
+                        .filter(Boolean)
+                        .join(" · ") || "Active coaching connection"}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setDisconnectTarget(inst)}
+                    hitSlop={10}
+                    accessibilityLabel={`Disconnect ${inst.instituteName}`}
+                  >
+                    <Unlink size={17} color={colors.roseBright} />
+                  </Pressable>
+                </View>
+                {idx < profile!.connectedInstitutes.length - 1 ? (
+                  <GlassDivider inset={52} />
+                ) : null}
               </View>
-              <View style={styles.flex1}>
-                <Text style={styles.instName}>{inst.instituteName}</Text>
-                <Text style={styles.instMeta}>
-                  {[inst.city, inst.rollNo ? `Roll #${inst.rollNo}` : null]
-                    .filter(Boolean)
-                    .join(" · ") || "Active coaching connection"}
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => setDisconnectTarget(inst)}
-                hitSlop={10}
-                accessibilityLabel={`Disconnect ${inst.instituteName}`}
-              >
-                <Unlink size={17} color={colors.roseBright} />
-              </Pressable>
-            </GlassCard>
-          ))}
-        </View>
-      )}
+            ))}
+          </View>
+        )}
+      </View>
 
-      <Button
+      <SecondaryButton
         title="Open Full Settings"
-        variant="secondary"
+        pill
+        size="lg"
         icon={<Settings size={16} color={colors.textPrimary} />}
         onPress={() => router.push("/settings")}
         fullWidth
@@ -276,78 +333,139 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingBottom: spacing.xxxl },
-  settingsBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroCard: { alignItems: "center", gap: 8, paddingVertical: spacing.xl },
+  content: { gap: spacing.lg, paddingBottom: spacing.xxxl },
+  section: { gap: 10 },
+  heroInner: { alignItems: "center", gap: 7, padding: spacing.xl },
   avatar: {
     width: 72,
     height: 72,
-    borderRadius: 24,
+    borderRadius: 36,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
   },
-  avatarText: { fontSize: 24, fontWeight: "800" },
-  name: { fontSize: 22, fontWeight: "800", color: colors.textPrimary },
-  email: { fontSize: 12, color: colors.textMuted },
-  metaBadges: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6, marginTop: 2 },
-  school: { fontSize: 12, color: colors.textSecondary },
-  bio: { fontSize: 12, color: colors.textMuted, fontStyle: "italic", textAlign: "center", paddingHorizontal: 12 },
-  statsRow: {
+  avatarText: { fontFamily: FONT_FAMILY.bold, fontSize: 24 },
+  name: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 22,
+    color: colors.textPrimary,
+    letterSpacing: -0.4,
+  },
+  email: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+  },
+  metaBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  school: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
+  bio: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    textAlign: "center",
+    paddingHorizontal: 12,
+  },
+  heroDivider: { marginVertical: 10 },
+  statsRow: { flexDirection: "row", alignItems: "center", width: "100%" },
+  statCol: { flex: 1, alignItems: "center", gap: 2 },
+  statVal: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 19,
+    color: colors.textPrimary,
+    fontVariant: ["tabular-nums"],
+  },
+  statLabel: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  statDiv: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.divider },
+  keyInner: { padding: spacing.lg, gap: 12 },
+  keyTop: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  keyDesc: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    lineHeight: 18,
+  },
+  keyPill: {
     flexDirection: "row",
     alignItems: "center",
-    width: "100%",
-    marginTop: 10,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-  },
-  statCol: { flex: 1, alignItems: "center", gap: 2 },
-  statVal: { fontSize: 18, fontWeight: "800", color: colors.textPrimary, fontVariant: ["tabular-nums"] },
-  statLabel: { fontSize: 11, color: colors.textMuted, fontWeight: "600" },
-  statDiv: { width: 1, height: 26, backgroundColor: colors.borderSubtle },
-  keyCard: { gap: 12 },
-  keyHeader: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
-  keyDesc: { flex: 1, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
-  keyBox: {
+    justifyContent: "center",
+    gap: 10,
     backgroundColor: colors.surfaceInput,
     borderWidth: 1,
     borderColor: colors.borderCyan,
     borderRadius: radius.md,
     paddingVertical: 14,
-    alignItems: "center",
+    paddingHorizontal: 16,
   },
   keyValue: {
-    fontSize: 20,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 19,
     color: colors.cyan,
-    letterSpacing: 2,
+    letterSpacing: 1.8,
     fontVariant: ["tabular-nums"],
   },
+  privacyRow: { flexDirection: "row", alignItems: "center", gap: 7 },
+  privacyTxt: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textSubtle,
+    lineHeight: 16,
+  },
   keyActions: { flexDirection: "row", gap: 10 },
-  joinCard: { gap: 12 },
+  joinInner: { padding: spacing.lg, gap: 12 },
   flex1: { flex: 1 },
-  instList: { gap: 8 },
-  instCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  instList: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+  },
+  instRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
   instIcon: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 13,
-    backgroundColor: colors.cyanSoft,
+    backgroundColor: colors.cyanSofter,
+    borderWidth: 1,
+    borderColor: colors.borderCyan,
     alignItems: "center",
     justifyContent: "center",
   },
-  instName: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
-  instMeta: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
-  emptyText: { fontSize: 12, color: colors.textMuted, lineHeight: 18, textAlign: "center" },
+  instTitleRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  instName: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+  },
+  instMeta: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  emptyText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13,
+    color: colors.textMuted,
+    lineHeight: 19,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+  },
 });

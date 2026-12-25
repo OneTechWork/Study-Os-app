@@ -1,32 +1,39 @@
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Animated from "react-native-reanimated";
 import {
   CheckCircle2,
   Coffee,
-  Flame,
+  Play,
   RefreshCw,
   Sparkles,
 } from "lucide-react-native";
 import {
   AppHeader,
   Badge,
-  Button,
   Chip,
-  GlassCard,
+  EmptyState,
+  GlassSurface,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { createTask } from "@/lib/api";
 import { SMART_PLAN_HOURS_OPTIONS } from "@/lib/constants";
 import { getZonedDateParts } from "@/lib/date-utils";
 import { generateSmartPlan } from "@/lib/smart-plan-logic";
+import { enterSection } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 export default function SmartPlanScreen() {
   const { user } = useAuth();
+  const { isReducedMotion } = useMotion();
   const {
     analytics,
     tasks,
@@ -76,7 +83,6 @@ export default function SmartPlanScreen() {
     if (!user) return;
     setSaving(true);
     try {
-      // Deduplicate against ALL tasks (fixes web audit bug that only checked priorityTasks!)
       const existingTitles = new Set(
         tasks.map((t) => t.title.trim().toLowerCase()),
       );
@@ -85,7 +91,7 @@ export default function SmartPlanScreen() {
       );
 
       if (toCreate.length === 0) {
-        showToast("All plan blocks are already in your Tasks!", "info");
+        showToast("All plan blocks are already in your Tasks.", "info");
         return;
       }
 
@@ -112,7 +118,7 @@ export default function SmartPlanScreen() {
       if (failCount > 0) {
         showToast(`Added ${okCount} tasks (${failCount} failed).`, "info");
       } else {
-        showToast(`Saved ${okCount} blocks to today's Tasks!`, "success");
+        showToast(`Saved ${okCount} blocks to today's Tasks`, "success");
       }
     } finally {
       setSaving(false);
@@ -120,7 +126,6 @@ export default function SmartPlanScreen() {
   };
 
   const handleLaunchFocus = (block: (typeof blocks)[number]) => {
-    // Pass exact subject, duration & goal to Focus Mode (fixes web audit bug!)
     setFocusPrefill({
       subjectId: block.subjectId,
       minutes: block.durationMinutes,
@@ -130,106 +135,180 @@ export default function SmartPlanScreen() {
   };
 
   return (
-    <Screen scroll contentContainerStyle={styles.content}>
-      <AppHeader
-        title="Smart Study Plan"
-        subtitle="Ranked by exams, overdue tasks & lagging subjects"
-      />
-
-      <GlassCard variant="highlight" style={styles.pickerCard}>
-        <View style={styles.pickerHeader}>
-          <Sparkles size={16} color={colors.cyan} />
-          <Text style={styles.pickerTitle}>Available study time today</Text>
-        </View>
-        <View style={styles.chipRow}>
-          {SMART_PLAN_HOURS_OPTIONS.map((h) => (
-            <Chip
-              key={h}
-              label={`${h}h`}
-              selected={hours === h}
-              onPress={() => setHours(h)}
+    <Screen
+      scroll
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+      header={
+        <AppHeader
+          overline="INTELLIGENCE"
+          title="Smart Study Plan"
+          subtitle="Prioritized by exams, overdue tasks & lagging subjects"
+        />
+      }
+    >
+      <Animated.View entering={enterSection(0, isReducedMotion)}>
+        <GlassSurface
+          material="aurora"
+          borderRadius={radius.xl}
+          blurIntensity={16}
+          contentStyle={styles.pickerInner}
+        >
+          <View style={styles.pickerHeader}>
+            <Sparkles size={15} color={colors.cyan} />
+            <Text style={styles.pickerTitle}>Available study time today</Text>
+          </View>
+          <View style={styles.chipRow}>
+            {SMART_PLAN_HOURS_OPTIONS.map((h) => (
+              <Chip
+                key={h}
+                label={`${h}h`}
+                selected={hours === h}
+                onPress={() => setHours(h)}
+              />
+            ))}
+          </View>
+          <View style={styles.actionRow}>
+            <SecondaryButton
+              title="Shuffle"
+              pill
+              size="sm"
+              icon={<RefreshCw size={14} color={colors.textSecondary} />}
+              onPress={() => setShuffleSeed((s) => s + 1)}
+              style={styles.flex1}
             />
-          ))}
-        </View>
-        <View style={styles.actionRow}>
-          <Button
-            title="Regenerate"
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw size={14} color={colors.textSecondary} />}
-            onPress={() => setShuffleSeed((s) => s + 1)}
-            style={styles.flex1}
-          />
-          <Button
-            title="Save All to Tasks"
-            size="sm"
-            loading={saving}
-            icon={<CheckCircle2 size={14} color="#fff" />}
-            onPress={handleSaveToTasks}
-            style={styles.flex2}
-          />
-        </View>
-      </GlassCard>
+            <PrimaryButton
+              title="Save All to Tasks"
+              pill
+              size="sm"
+              loading={saving}
+              icon={<CheckCircle2 size={14} color="#FFFFFF" />}
+              onPress={handleSaveToTasks}
+              style={styles.flex2}
+            />
+          </View>
+        </GlassSurface>
+      </Animated.View>
 
-      <View style={styles.timeline}>
-        {blocks.map((block) => {
-          const isBreak = block.kind === "break";
-          const pal = SUBJECT_PALETTES[block.color];
-          return (
-            <GlassCard
-              key={block.id}
-              variant={isBreak ? "emerald" : "default"}
-              style={styles.blockCard}
-            >
-              <View style={[styles.stripe, { backgroundColor: pal.hex }]} />
-              <View style={styles.flex1}>
-                <View style={styles.blockTop}>
-                  <Text style={styles.timeText}>
-                    {block.startTimeLabel} – {block.endTimeLabel}
-                  </Text>
-                  <Badge
-                    label={`${block.durationMinutes}m`}
-                    variant={isBreak ? "emerald" : "violet"}
+      {blocks.length === 0 ? (
+        <EmptyState
+          icon={<Sparkles size={24} color={colors.cyan} />}
+          title="No blocks generated yet"
+          description="Add subjects, tasks, or an upcoming exam so StudyOS can craft your optimal schedule."
+        />
+      ) : (
+        <View style={styles.timeline}>
+          {blocks.map((block, idx) => {
+            const isBreak = block.kind === "break";
+            const pal = SUBJECT_PALETTES[block.color];
+            return (
+              <Animated.View
+                key={block.id}
+                entering={enterSection(Math.min(idx + 1, 5), isReducedMotion)}
+                style={styles.timelineRow}
+              >
+                <View style={styles.railCol}>
+                  <View
+                    style={[
+                      styles.railDot,
+                      { backgroundColor: isBreak ? colors.emeraldBright : pal.hex },
+                    ]}
                   />
+                  {idx < blocks.length - 1 ? <View style={styles.railLine} /> : null}
                 </View>
-                <Text style={styles.blockTitle} numberOfLines={2}>
-                  {isBreak ? "Recovery Break" : block.title}
-                </Text>
-                <Text style={styles.blockReason}>{block.reason}</Text>
-              </View>
-              {isBreak ? (
-                <Coffee size={20} color={colors.emeraldBright} />
-              ) : (
-                <Button
-                  title="Focus"
-                  size="sm"
-                  variant="outline"
-                  icon={<Flame size={13} color={colors.violetBright} />}
-                  onPress={() => handleLaunchFocus(block)}
-                />
-              )}
-            </GlassCard>
-          );
-        })}
-      </View>
+
+                <GlassSurface
+                  material={isBreak ? "emerald" : "obsidian"}
+                  borderRadius={radius.xl}
+                  blurIntensity={0}
+                  style={styles.blockOuter}
+                  contentStyle={styles.blockInner}
+                >
+                  <View style={styles.flex1}>
+                    <View style={styles.blockTop}>
+                      <Text style={styles.timeText}>
+                        {block.startTimeLabel} – {block.endTimeLabel}
+                      </Text>
+                      <Badge
+                        label={`${block.durationMinutes}m`}
+                        variant={isBreak ? "emerald" : "neutral"}
+                      />
+                    </View>
+                    <Text style={styles.blockTitle} numberOfLines={2}>
+                      {isBreak ? "Recovery Break" : block.title}
+                    </Text>
+                    <Text style={styles.blockReason}>{block.reason}</Text>
+                  </View>
+
+                  {isBreak ? (
+                    <Coffee size={19} color={colors.emeraldBright} />
+                  ) : (
+                    <SecondaryButton
+                      title="Focus"
+                      pill
+                      size="sm"
+                      icon={<Play size={12} color={colors.cyan} fill={colors.cyan} />}
+                      onPress={() => handleLaunchFocus(block)}
+                    />
+                  )}
+                </GlassSurface>
+              </Animated.View>
+            );
+          })}
+        </View>
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingBottom: spacing.xxxl },
-  pickerCard: { gap: spacing.md },
+  content: { gap: spacing.lg, paddingBottom: spacing.xxxl },
+  pickerInner: { padding: spacing.lg, gap: spacing.md },
   pickerHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  pickerTitle: { fontSize: 14, fontWeight: "700", color: colors.textPrimary },
+  pickerTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   actionRow: { flexDirection: "row", gap: 10 },
   flex1: { flex: 1 },
-  flex2: { flex: 2 },
-  timeline: { gap: 10 },
-  blockCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
-  stripe: { width: 4, alignSelf: "stretch", borderRadius: 2, minHeight: 46 },
-  blockTop: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 3 },
-  timeText: { fontSize: 11, fontWeight: "700", color: colors.cyan, fontVariant: ["tabular-nums"] },
-  blockTitle: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
-  blockReason: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  flex2: { flex: 1.8 },
+  timeline: { gap: 0 },
+  timelineRow: { flexDirection: "row", gap: 12, marginBottom: 12 },
+  railCol: { width: 12, alignItems: "center", paddingTop: 20 },
+  railDot: { width: 8, height: 8, borderRadius: 4 },
+  railLine: {
+    flex: 1,
+    width: 1,
+    backgroundColor: colors.divider,
+    marginTop: 6,
+    marginBottom: -26,
+  },
+  blockOuter: { flex: 1 },
+  blockInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 15,
+  },
+  blockTop: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
+  timeText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11.5,
+    color: colors.cyan,
+    fontVariant: ["tabular-nums"],
+  },
+  blockTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  blockReason: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 3,
+  },
 });

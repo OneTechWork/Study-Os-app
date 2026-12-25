@@ -4,57 +4,53 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import {
   Calendar,
   CheckCircle2,
-  Circle,
-  Lock,
-  Pencil,
   Plus,
-  Repeat,
   Search,
-  Trash2,
 } from "lucide-react-native";
 import {
-  Badge,
   BottomSheet,
-  Button,
   Chip,
   ConfirmDialog,
   EmptyState,
-  GlassCard,
-  Input,
+  GlassDivider,
+  GlassInput,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
+  SegmentedRail,
+  Toggle,
 } from "@/components/ui";
+import { SwipeableTaskRow } from "@/components/features/tasks/SwipeableTaskRow";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { createTask, deleteTask, updateTask } from "@/lib/api";
 import { DAYS_OF_WEEK, TASK_PRIORITIES } from "@/lib/constants";
-import {
-  formatRepeatDaysLabel,
-  formatShortDate,
-  getDateKeyInTimeZone,
-  getNextScheduledDayLabel,
-} from "@/lib/date-utils";
+import { formatShortDate, getDateKeyInTimeZone } from "@/lib/date-utils";
 import {
   isRecurringTask,
   isTaskCompletedOnDate,
-  isTaskOverdue,
   isTaskScheduledOnDay,
 } from "@/lib/tasks-logic";
 import type { StudyTask, TaskPriority } from "@/types";
+import { enterSection, haptic } from "@/theme/motion";
 import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
-type StatusFilter = "all" | "pending" | "completed" | "routines" | "coaching";
+type StatusFilter = "all" | "pending" | "coaching" | "completed";
 
 export default function TasksScreen() {
   const { user } = useAuth();
+  const { isReducedMotion } = useMotion();
   const {
     tasks,
     subjects,
@@ -67,6 +63,7 @@ export default function TasksScreen() {
   const { showToast } = useToast();
 
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [routinesOnly, setRoutinesOnly] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
 
@@ -92,12 +89,26 @@ export default function TasksScreen() {
     [subjects],
   );
 
+  const counts = useMemo(() => {
+    let pending = 0;
+    let coaching = 0;
+    let done = 0;
+    for (const t of tasks) {
+      if (t.broadcastId) coaching += 1;
+      if (isTaskCompletedOnDate(t, analytics.todayKey)) done += 1;
+      else if (!isRecurringTask(t.repeatDays) || isTaskScheduledOnDay(t.repeatDays, analytics.todayMondayIdx)) {
+        pending += 1;
+      }
+    }
+    return { all: tasks.length, pending, coaching, done };
+  }, [tasks, analytics.todayKey, analytics.todayMondayIdx]);
+
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((task) => {
-      if (subjectFilter !== "all" && task.subjectId !== subjectFilter) {
-        return false;
-      }
+      if (subjectFilter !== "all" && task.subjectId !== subjectFilter) return false;
+      const recurring = isRecurringTask(task.repeatDays);
+      if (routinesOnly && !recurring) return false;
       if (
         q &&
         !task.title.toLowerCase().includes(q) &&
@@ -106,7 +117,6 @@ export default function TasksScreen() {
         return false;
       }
       const done = isTaskCompletedOnDate(task, analytics.todayKey);
-      const recurring = isRecurringTask(task.repeatDays);
       if (filter === "pending") {
         if (done) return false;
         if (recurring && !isTaskScheduledOnDay(task.repeatDays, analytics.todayMondayIdx)) {
@@ -114,14 +124,12 @@ export default function TasksScreen() {
         }
       } else if (filter === "completed") {
         if (!done) return false;
-      } else if (filter === "routines") {
-        if (!recurring) return false;
       } else if (filter === "coaching") {
         if (!task.broadcastId) return false;
       }
       return true;
     });
-  }, [tasks, filter, subjectFilter, search, analytics.todayKey, analytics.todayMondayIdx]);
+  }, [tasks, filter, routinesOnly, subjectFilter, search, analytics.todayKey, analytics.todayMondayIdx]);
 
   const openCreate = () => {
     setEditing(null);
@@ -138,7 +146,7 @@ export default function TasksScreen() {
 
   const openEdit = (task: StudyTask) => {
     if (task.broadcastId) {
-      showToast("Coaching tasks are locked by your teacher.", "info");
+      showToast("Coaching-synced homework is managed by your teacher.", "info");
       return;
     }
     setEditing(task);
@@ -155,8 +163,11 @@ export default function TasksScreen() {
   };
 
   const toggleDay = (idx: number) => {
+    haptic.tick();
     setRepeatDays((prev) =>
-      prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx].sort((a, b) => a - b),
+      prev.includes(idx)
+        ? prev.filter((d) => d !== idx)
+        : [...prev, idx].sort((a, b) => a - b),
     );
   };
 
@@ -176,9 +187,7 @@ export default function TasksScreen() {
         priority,
         dueDate: isRoutine ? null : dueDate || null,
         repeatDays: isRoutine ? repeatDays : null,
-        status: editing
-          ? editing.status
-          : ("pending" as const),
+        status: editing ? editing.status : ("pending" as const),
         todayKey: analytics.todayKey,
       };
       const res = editing
@@ -190,7 +199,7 @@ export default function TasksScreen() {
       }
       setSheetOpen(false);
       await refreshWorkspace({ silent: true });
-      showToast(editing ? "Task updated!" : "Task created!", "success");
+      showToast(editing ? "Task updated" : "Task created", "success");
     } finally {
       setSaving(false);
     }
@@ -207,7 +216,7 @@ export default function TasksScreen() {
       }
       setDeleteTarget(null);
       await refreshWorkspace({ silent: true });
-      showToast("Task deleted.", "info");
+      showToast("Task deleted", "info");
     } finally {
       setDeleting(false);
     }
@@ -216,64 +225,58 @@ export default function TasksScreen() {
   return (
     <Screen
       scroll
+      provideBlurTarget
       refreshing={refreshing}
       onRefresh={() => refreshWorkspace()}
-      bottomInsetSpace={112}
+      bottomInsetSpace={spacing.dockClearance + 12}
       contentContainerStyle={styles.content}
     >
-      <View style={styles.headerRow}>
+      <Animated.View entering={enterSection(0, isReducedMotion)} style={styles.headerRow}>
         <View style={styles.flex1}>
-          <Text style={styles.title}>Tasks & Routines</Text>
+          <Text style={styles.overline}>QUEUE</Text>
+          <Text style={styles.title}>Tasks</Text>
           <Text style={styles.subtitle}>
             {analytics.pendingTasksCount} pending · {analytics.completedTasksCount} done today
           </Text>
         </View>
-        <Button
-          title="Add"
+        <PrimaryButton
+          title="New"
+          pill
           size="sm"
-          icon={<Plus size={16} color="#fff" />}
+          icon={<Plus size={15} color="#FFFFFF" strokeWidth={2.4} />}
           onPress={openCreate}
         />
-      </View>
+      </Animated.View>
 
-      <Input
-        placeholder="Search tasks or homework..."
-        value={search}
-        onChangeText={setSearch}
-        leftIcon={<Search size={16} color={colors.textMuted} />}
-      />
+      <Animated.View entering={enterSection(1, isReducedMotion)} style={styles.controlsWrap}>
+        <GlassInput
+          placeholder="Search tasks or coaching homework..."
+          value={search}
+          onChangeText={setSearch}
+          leftIcon={<Search size={16} color={colors.textSubtle} />}
+        />
 
-      {/* Status Filter Pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipsScroll}
-      >
-        {(
-          [
-            ["all", "All"],
-            ["pending", "Pending"],
-            ["completed", "Completed"],
-            ["routines", "Routines"],
-            ["coaching", "Coaching"],
-          ] as Array<[StatusFilter, string]>
-        ).map(([key, label]) => (
-          <Chip
-            key={key}
-            label={label}
-            selected={filter === key}
-            onPress={() => setFilter(key)}
-          />
-        ))}
-      </ScrollView>
+        <SegmentedRail<StatusFilter>
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All", count: counts.all },
+            { value: "pending", label: "Today", count: counts.pending },
+            { value: "coaching", label: "Sync", count: counts.coaching },
+            { value: "completed", label: "Done", count: counts.done },
+          ]}
+        />
 
-      {/* Subject filter strip */}
-      {subjects.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipsScroll}
         >
+          <Chip
+            label="Routines"
+            selected={routinesOnly}
+            onPress={() => setRoutinesOnly((v) => !v)}
+          />
           <Chip
             label="All Subjects"
             selected={subjectFilter === "all"}
@@ -289,155 +292,45 @@ export default function TasksScreen() {
             />
           ))}
         </ScrollView>
-      ) : null}
+      </Animated.View>
 
-      {/* Tasks List */}
       {filteredTasks.length === 0 ? (
         <EmptyState
           icon={<CheckCircle2 size={24} color={colors.violetBright} />}
           title="No matching tasks"
-          description="Create a one-time assignment or a recurring daily study habit."
+          description="Swipe right on any task to complete or left to remove. Add a task or daily habit anytime."
           actionLabel="Add Task"
           onAction={openCreate}
         />
       ) : (
         <View style={styles.list}>
-          {filteredTasks.map((task) => {
-            const sub = task.subjectId ? subjectById.get(task.subjectId) : null;
-            const recurring = isRecurringTask(task.repeatDays);
-            const done = isTaskCompletedOnDate(task, analytics.todayKey);
-            const scheduledToday = isTaskScheduledOnDay(
-              task.repeatDays,
-              analytics.todayMondayIdx,
-            );
-            const overdue = isTaskOverdue(task, analytics.todayKey);
-            const offDayLocked = recurring && !scheduledToday && !done;
-            const nextDay = offDayLocked
-              ? getNextScheduledDayLabel(task.repeatDays, analytics.todayMondayIdx)
-              : null;
-
-            return (
-              <GlassCard
-                key={task.id}
-                variant={overdue ? "danger" : done ? "sub" : "default"}
-                style={[styles.card, offDayLocked && { opacity: 0.72 }]}
-              >
-                <Pressable
-                  disabled={offDayLocked}
-                  onPress={async () => {
-                    const res = await toggleTaskOptimistic(
-                      task,
-                      done ? "pending" : "completed",
-                    );
-                    if (!res.success && res.error) {
-                      showToast(res.error, "error");
-                    }
-                  }}
-                  hitSlop={10}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: done, disabled: offDayLocked }}
-                  accessibilityLabel={`Mark ${task.title} ${done ? "pending" : "completed"}`}
-                >
-                  {done ? (
-                    <CheckCircle2 size={24} color={colors.emeraldBright} />
-                  ) : offDayLocked ? (
-                    <Circle size={24} color="rgba(148,163,184,0.35)" />
-                  ) : (
-                    <Circle
-                      size={24}
-                      color={overdue ? colors.roseBright : colors.textSubtle}
-                    />
-                  )}
-                </Pressable>
-
-                <Pressable
-                  style={styles.cardBody}
-                  onPress={() => openEdit(task)}
-                >
-                  <Text
-                    style={[styles.taskTitle, done && styles.doneText]}
-                    numberOfLines={2}
-                  >
-                    {task.title}
-                  </Text>
-                  {task.description ? (
-                    <Text style={styles.taskDesc} numberOfLines={2}>
-                      {task.description}
-                    </Text>
-                  ) : null}
-                  <View style={styles.metaRow}>
-                    {sub ? (
-                      <Badge
-                        label={sub.name}
-                        dotColor={SUBJECT_PALETTES[sub.color].hex}
-                      />
-                    ) : null}
-                    <Badge
-                      label={task.priority}
-                      variant={
-                        task.priority === "high"
-                          ? "rose"
-                          : task.priority === "low"
-                            ? "emerald"
-                            : "amber"
-                      }
-                    />
-                    {recurring ? (
-                      <Badge
-                        label={
-                          offDayLocked && nextDay
-                            ? `Next: ${nextDay}`
-                            : formatRepeatDaysLabel(task.repeatDays)
-                        }
-                        variant="violet"
-                        icon={<Repeat size={10} color={colors.violetBright} />}
-                      />
-                    ) : task.dueDate ? (
-                      <Badge
-                        label={
-                          overdue
-                            ? `Overdue · ${formatShortDate(task.dueDate)}`
-                            : formatShortDate(task.dueDate)
-                        }
-                        variant={overdue ? "rose" : "neutral"}
-                        icon={
-                          <Calendar
-                            size={10}
-                            color={overdue ? colors.roseBright : colors.textMuted}
-                          />
-                        }
-                      />
-                    ) : null}
-                    {task.broadcastId ? (
-                      <Badge
-                        label={task.instituteName || "Coaching"}
-                        variant="cyan"
-                        icon={<Lock size={10} color={colors.cyan} />}
-                      />
-                    ) : null}
-                  </View>
-                </Pressable>
-
-                {!task.broadcastId ? (
-                  <View style={styles.rowActions}>
-                    <Pressable onPress={() => openEdit(task)} hitSlop={8}>
-                      <Pencil size={16} color={colors.textMuted} />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setDeleteTarget(task)}
-                      hitSlop={8}
-                    >
-                      <Trash2 size={16} color={colors.roseBright} />
-                    </Pressable>
-                  </View>
-                ) : null}
-              </GlassCard>
-            );
-          })}
+          <Text style={styles.gestureHint}>
+            Swipe right to complete · Swipe left to delete
+          </Text>
+          {filteredTasks.map((task, idx) => (
+            <Animated.View key={task.id} layout={LinearTransition.duration(220)}>
+              <SwipeableTaskRow
+                task={task}
+                subject={task.subjectId ? subjectById.get(task.subjectId) ?? null : null}
+                todayKey={analytics.todayKey}
+                todayMondayIdx={analytics.todayMondayIdx}
+                onToggle={async (t, nextDone) => {
+                  const res = await toggleTaskOptimistic(
+                    t,
+                    nextDone ? "completed" : "pending",
+                  );
+                  if (!res.success && res.error) showToast(res.error, "error");
+                }}
+                onEdit={openEdit}
+                onDelete={(t) => setDeleteTarget(t)}
+              />
+              {idx < filteredTasks.length - 1 ? <GlassDivider inset={34} /> : null}
+            </Animated.View>
+          ))}
         </View>
       )}
 
-      {/* Create / Edit Task Bottom Sheet */}
+      {/* Add / Edit Task Sheet */}
       <BottomSheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
@@ -448,8 +341,9 @@ export default function TasksScreen() {
             : "One-time assignment with optional due date"
         }
         footer={
-          <Button
+          <PrimaryButton
             title={editing ? "Save Changes" : "Create Task"}
+            pill
             onPress={handleSave}
             loading={saving}
             fullWidth
@@ -457,13 +351,13 @@ export default function TasksScreen() {
           />
         }
       >
-        <Input
+        <GlassInput
           label="Title"
           placeholder="Solve Electrostatics Exercise 2"
           value={title}
           onChangeText={setTitle}
         />
-        <Input
+        <GlassInput
           label="Notes (Optional)"
           placeholder="Questions 1–20, skip proofs..."
           value={description}
@@ -511,16 +405,15 @@ export default function TasksScreen() {
 
         <View style={styles.switchRow}>
           <View style={styles.flex1}>
-            <Text style={styles.fieldLabel}>Recurring Daily/Weekly Routine</Text>
+            <Text style={styles.fieldLabel}>Recurring Routine</Text>
             <Text style={styles.switchHint}>
-              Repeats on selected days & never gets deleted by bulk clear.
+              Repeats on selected days & stays safe from bulk clear.
             </Text>
           </View>
-          <Switch
+          <Toggle
             value={isRoutine}
             onValueChange={setIsRoutine}
-            trackColor={{ false: "#1E293B", true: colors.violet }}
-            thumbColor="#fff"
+            accessibilityLabel="Recurring routine"
           />
         </View>
 
@@ -574,26 +467,24 @@ export default function TasksScreen() {
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Due Date (Optional)</Text>
             <View style={styles.dateRow}>
-              <Button
+              <SecondaryButton
                 title={dueDate ? formatShortDate(dueDate) : "Pick Due Date"}
-                variant="secondary"
+                pill
                 icon={<Calendar size={15} color={colors.cyan} />}
                 onPress={() => setShowDatePicker(true)}
                 style={styles.flex1}
               />
               {dueDate ? (
-                <Button
+                <SecondaryButton
                   title="Clear"
-                  variant="ghost"
+                  pill
                   onPress={() => setDueDate("")}
                 />
               ) : null}
             </View>
             {showDatePicker ? (
               <DateTimePicker
-                value={
-                  dueDate ? new Date(`${dueDate}T12:00:00Z`) : new Date()
-                }
+                value={dueDate ? new Date(`${dueDate}T12:00:00Z`) : new Date()}
                 mode="date"
                 display={Platform.OS === "android" ? "calendar" : "spinner"}
                 onChange={(_e, selectedDate) => {
@@ -624,39 +515,70 @@ export default function TasksScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingTop: spacing.md },
+  content: { gap: spacing.lg, paddingTop: spacing.xs },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex1: { flex: 1 },
-  title: { fontSize: 26, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.5 },
-  subtitle: { fontSize: 12, color: colors.textMuted },
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.cyan,
+    letterSpacing: 1.3,
+  },
+  title: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 28,
+    lineHeight: 33,
+    color: colors.textPrimary,
+    letterSpacing: -0.7,
+  },
+  subtitle: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  controlsWrap: { gap: 12 },
   chipsScroll: { gap: 8, paddingVertical: 2 },
-  list: { gap: 10 },
-  card: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 14 },
-  cardBody: { flex: 1, gap: 5 },
-  taskTitle: { fontSize: 15, fontWeight: "700", color: colors.textPrimary, lineHeight: 20 },
-  doneText: { textDecorationLine: "line-through", color: colors.textSubtle },
-  taskDesc: { fontSize: 12, color: colors.textMuted, lineHeight: 17 },
-  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
-  rowActions: { gap: 14, paddingTop: 2 },
+  gestureHint: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 11,
+    color: colors.textSubtle,
+    marginBottom: 4,
+  },
+  list: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+    paddingTop: 8,
+  },
   fieldGroup: { gap: 8 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "rgba(255,255,255,0.03)",
+    backgroundColor: "rgba(255,255,255,0.035)",
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: radius.md,
-    padding: 12,
+    padding: 13,
   },
-  switchHint: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  switchHint: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
   daysRow: { flexDirection: "row", justifyContent: "space-between", gap: 5 },
   dayBtn: {
     flex: 1,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceInput,
@@ -667,8 +589,16 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.violetSoft,
   },
-  dayBtnText: { fontSize: 11, fontWeight: "700", color: colors.textMuted },
+  dayBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    color: colors.textMuted,
+  },
   dayBtnTextActive: { color: colors.textPrimary },
   dateRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  formError: { fontSize: 12, color: colors.roseBright, fontWeight: "600" },
+  formError: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.roseBright,
+  },
 });

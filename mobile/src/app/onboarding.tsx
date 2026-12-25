@@ -1,6 +1,11 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Animated, {
+  FadeInLeft,
+  FadeInRight,
+  LinearTransition,
+} from "react-native-reanimated";
 import {
   ArrowRight,
   Bell,
@@ -13,14 +18,18 @@ import {
   User,
 } from "lucide-react-native";
 import {
-  Badge,
-  Button,
   Chip,
-  GlassCard,
-  Input,
+  GlassDivider,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
+  ProgressBar,
   Screen,
+  SecondaryButton,
+  Toggle,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { updateProfileIdentity, updateStudyPreferences } from "@/lib/api";
 import {
@@ -29,6 +38,7 @@ import {
   FOCUS_DURATION_OPTIONS,
 } from "@/lib/constants";
 import { requestNotificationPermission } from "@/lib/notifications";
+import { haptic, motionEasing } from "@/theme/motion";
 import {
   colors,
   radius,
@@ -37,6 +47,7 @@ import {
   SUBJECT_PALETTES,
   type SubjectColor,
 } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 const HIGHLIGHTS = [
   {
@@ -65,26 +76,22 @@ const HIGHLIGHTS = [
 export default function OnboardingScreen() {
   const { user, profile, refreshProfile, completeOnboarding } = useAuth();
   const { showToast } = useToast();
+  const { isReducedMotion } = useMotion();
 
   const [step, setStep] = useState(0);
+  const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [saving, setSaving] = useState(false);
   const [notifEnabled, setNotifEnabled] = useState(false);
 
-  // Identity
   const [fullName, setFullName] = useState(profile?.fullName ?? "");
   const [className, setClassName] = useState(profile?.className ?? "");
   const [schoolName, setSchoolName] = useState(profile?.schoolName ?? "");
-  const [streamOrBoard, setStreamOrBoard] = useState(
-    profile?.streamOrBoard ?? "",
-  );
+  const [streamOrBoard, setStreamOrBoard] = useState(profile?.streamOrBoard ?? "");
   const [avatarColor, setAvatarColor] = useState<SubjectColor>(
     profile?.avatarColor ?? "violet",
   );
 
-  // Preferences
-  const [dailyGoal, setDailyGoal] = useState<number>(
-    profile?.dailyGoalHours ?? 5,
-  );
+  const [dailyGoal, setDailyGoal] = useState<number>(profile?.dailyGoalHours ?? 5);
   const [focusMins, setFocusMins] = useState<number>(
     profile?.defaultFocusMinutes ?? 25,
   );
@@ -94,6 +101,12 @@ export default function OnboardingScreen() {
   const [strictLockdown, setStrictLockdown] = useState<boolean>(
     profile?.strictLockdownDefault ?? true,
   );
+
+  const goTo = (next: number) => {
+    setDirection(next > step ? "forward" : "back");
+    haptic.tick();
+    setStep(next);
+  };
 
   const handleSkip = async () => {
     await completeOnboarding();
@@ -105,7 +118,7 @@ export default function OnboardingScreen() {
     setNotifEnabled(granted);
     showToast(
       granted
-        ? "Study reminders & alarms enabled!"
+        ? "Study reminders & alarms enabled"
         : "You can enable reminders later in Settings.",
       granted ? "success" : "info",
     );
@@ -151,103 +164,116 @@ export default function OnboardingScreen() {
 
       await refreshProfile().catch(() => undefined);
       await completeOnboarding();
-      showToast("Your StudyOS workspace is ready!", "success");
+      showToast("Your StudyOS workspace is ready", "success");
       router.replace("/(tabs)");
     } finally {
       setSaving(false);
     }
   };
 
+  const stepEntering = isReducedMotion
+    ? undefined
+    : (direction === "forward" ? FadeInRight : FadeInLeft)
+        .duration(320)
+        .easing(motionEasing.calm);
+
   return (
-    <Screen scroll keyboardAware contentContainerStyle={styles.content}>
-      {/* Progress bar & skip */}
+    <Screen
+      scroll
+      keyboardAware
+      auroraIntensity="auth"
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+    >
+      {/* Top animated progress bar + skip */}
       <View style={styles.topRow}>
-        <View style={styles.progressWrap}>
-          {[0, 1, 2].map((i) => (
-            <View
-              key={i}
-              style={[
-                styles.progressDot,
-                i <= step && styles.progressDotActive,
-                i === step && styles.progressDotWide,
-              ]}
-            />
-          ))}
+        <View style={styles.progressTrack}>
+          <ProgressBar progress={(step + 1) / 3} height={4} />
         </View>
-        <Pressable onPress={handleSkip} hitSlop={10}>
+        <Text style={styles.stepCount}>{step + 1} / 3</Text>
+        <Pressable onPress={handleSkip} hitSlop={12}>
           <Text style={styles.skipText}>Skip</Text>
         </Pressable>
       </View>
 
       {step === 0 ? (
-        <View style={styles.stepWrap}>
-          <Badge label="WELCOME TO STUDYOS" variant="violet" />
-          <Text style={styles.heading}>Study smarter on Android</Text>
-          <Text style={styles.sub}>
-            A distraction-free academic operating system built natively for
-            serious students.
-          </Text>
+        <Animated.View key="step-0" entering={stepEntering} style={styles.stepWrap}>
+          <View style={styles.heroHead}>
+            <Text style={styles.overline}>WELCOME TO STUDYOS</Text>
+            <Text style={styles.heading}>Built for deep{"\n"}student focus.</Text>
+            <Text style={styles.sub}>
+              A calm, distraction-free academic operating system designed natively for Android.
+            </Text>
+          </View>
 
           <View style={styles.highlightList}>
-            {HIGHLIGHTS.map((item) => {
+            {HIGHLIGHTS.map((item, idx) => {
               const Icon = item.icon;
               return (
-                <GlassCard key={item.title} style={styles.highlightCard}>
-                  <View
-                    style={[styles.highlightIcon, { backgroundColor: item.bg }]}
-                  >
-                    <Icon size={22} color={item.color} />
+                <View key={item.title}>
+                  <View style={styles.highlightRow}>
+                    <View style={[styles.highlightIcon, { backgroundColor: item.bg }]}>
+                      <Icon size={21} color={item.color} />
+                    </View>
+                    <View style={styles.highlightText}>
+                      <Text style={styles.highlightTitle}>{item.title}</Text>
+                      <Text style={styles.highlightDesc}>{item.desc}</Text>
+                    </View>
                   </View>
-                  <View style={styles.highlightText}>
-                    <Text style={styles.highlightTitle}>{item.title}</Text>
-                    <Text style={styles.highlightDesc}>{item.desc}</Text>
-                  </View>
-                </GlassCard>
+                  {idx < HIGHLIGHTS.length - 1 ? <GlassDivider fadeEdges /> : null}
+                </View>
               );
             })}
           </View>
 
-          <Button
-            title="Set Up My Profile"
-            onPress={() => setStep(1)}
+          <PrimaryButton
+            title="Personalize Workspace"
+            onPress={() => goTo(1)}
             size="lg"
+            pill
             fullWidth
-            rightIcon={<ArrowRight size={17} color={colors.textPrimary} />}
+            rightIcon={<ArrowRight size={17} color="#FFFFFF" />}
           />
-        </View>
+        </Animated.View>
       ) : null}
 
       {step === 1 ? (
-        <View style={styles.stepWrap}>
-          <Badge label="STEP 2 OF 3" variant="cyan" />
-          <Text style={styles.heading}>Tell us about you</Text>
-          <Text style={styles.sub}>
-            Personalizes your greeting, dashboard stats, and shareable study
-            cards.
-          </Text>
+        <Animated.View key="step-1" entering={stepEntering} style={styles.stepWrap}>
+          <View style={styles.heroHead}>
+            <Text style={styles.overline}>STEP 2 · IDENTITY</Text>
+            <Text style={styles.heading}>Tell us about you</Text>
+            <Text style={styles.sub}>
+              Personalizes your greeting, analytics summary, and shareable study cards.
+            </Text>
+          </View>
 
-          <GlassCard style={styles.formCard}>
-            <Input
+          <GlassSurface
+            material="frosted"
+            borderRadius={radius.xl}
+            blurIntensity={18}
+            contentStyle={styles.formInner}
+          >
+            <GlassInput
               label="Full Name"
               placeholder="Your name"
               value={fullName}
               onChangeText={setFullName}
-              leftIcon={<User size={17} color={colors.textMuted} />}
+              leftIcon={<User size={17} color={colors.textSubtle} />}
             />
-            <Input
+            <GlassInput
               label="Class / Grade / Semester"
               placeholder="Class 12 · Dropper · B.Tech Sem 3"
               value={className}
               onChangeText={setClassName}
-              leftIcon={<GraduationCap size={17} color={colors.textMuted} />}
+              leftIcon={<GraduationCap size={17} color={colors.textSubtle} />}
             />
-            <Input
+            <GlassInput
               label="School / College / Coaching (Optional)"
               placeholder="Delhi Public School"
               value={schoolName}
               onChangeText={setSchoolName}
             />
-            <Input
+            <GlassInput
               label="Stream / Board / Target Exam (Optional)"
               placeholder="PCM · CBSE · JEE / NEET"
               value={streamOrBoard}
@@ -255,7 +281,7 @@ export default function OnboardingScreen() {
             />
 
             <View style={styles.pickerGroup}>
-              <Text style={styles.pickerLabel}>Accent Color</Text>
+              <Text style={styles.pickerLabel}>Avatar Monogram Accent</Text>
               <View style={styles.colorRow}>
                 {SUBJECT_COLORS.map((key) => {
                   const p = SUBJECT_PALETTES[key];
@@ -263,7 +289,10 @@ export default function OnboardingScreen() {
                   return (
                     <Pressable
                       key={key}
-                      onPress={() => setAvatarColor(key)}
+                      onPress={() => {
+                        haptic.tick();
+                        setAvatarColor(key);
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`${p.label} accent`}
                       style={[
@@ -272,42 +301,60 @@ export default function OnboardingScreen() {
                         active && styles.colorDotActive,
                       ]}
                     >
-                      {active ? <Check size={14} color="#fff" /> : null}
+                      {active ? <Check size={14} color="#FFFFFF" strokeWidth={3} /> : null}
                     </Pressable>
                   );
                 })}
               </View>
             </View>
-          </GlassCard>
+          </GlassSurface>
 
           <View style={styles.actionRow}>
-            <Button
+            <SecondaryButton
               title="Back"
-              variant="secondary"
-              onPress={() => setStep(0)}
+              pill
+              size="lg"
+              onPress={() => goTo(0)}
               style={styles.flex1}
             />
-            <Button
+            <PrimaryButton
               title="Continue"
-              onPress={() => setStep(2)}
+              pill
+              size="lg"
+              onPress={() => goTo(2)}
               style={styles.flex2}
-              rightIcon={<ArrowRight size={17} color={colors.textPrimary} />}
+              rightIcon={<ArrowRight size={17} color="#FFFFFF" />}
             />
           </View>
-        </View>
+        </Animated.View>
       ) : null}
 
       {step === 2 ? (
-        <View style={styles.stepWrap}>
-          <Badge label="STEP 3 OF 3" variant="emerald" />
-          <Text style={styles.heading}>Daily focus defaults</Text>
-          <Text style={styles.sub}>
-            You can adjust any of these anytime inside Settings.
-          </Text>
+        <Animated.View
+          key="step-2"
+          entering={stepEntering}
+          layout={LinearTransition.duration(220)}
+          style={styles.stepWrap}
+        >
+          <View style={styles.heroHead}>
+            <Text style={styles.overline}>STEP 3 · RHYTHM</Text>
+            <Text style={styles.heading}>Daily focus defaults</Text>
+            <Text style={styles.sub}>
+              Change any of these anytime inside Settings.
+            </Text>
+          </View>
 
-          <GlassCard style={styles.formCard}>
+          <GlassSurface
+            material="frosted"
+            borderRadius={radius.xl}
+            blurIntensity={18}
+            contentStyle={styles.formInner}
+          >
             <View style={styles.pickerGroup}>
-              <Text style={styles.pickerLabel}>Daily Study Goal</Text>
+              <View style={styles.goalHeaderRow}>
+                <Text style={styles.pickerLabel}>Daily Study Goal</Text>
+                <Text style={styles.goalValue}>{dailyGoal}h / day</Text>
+              </View>
               <View style={styles.chipWrap}>
                 {[1, 2, 3, 4, 5, 6, 8, 10].map((hrs) => (
                   <Chip
@@ -319,6 +366,8 @@ export default function OnboardingScreen() {
                 ))}
               </View>
             </View>
+
+            <GlassDivider fadeEdges />
 
             <View style={styles.pickerGroup}>
               <Text style={styles.pickerLabel}>Default Focus Block</Text>
@@ -348,6 +397,8 @@ export default function OnboardingScreen() {
               </View>
             </View>
 
+            <GlassDivider fadeEdges />
+
             <View style={styles.switchRow}>
               <View style={styles.switchText}>
                 <View style={styles.inlineIconTitle}>
@@ -355,22 +406,22 @@ export default function OnboardingScreen() {
                   <Text style={styles.switchTitle}>Strict Lockdown Default</Text>
                 </View>
                 <Text style={styles.switchDesc}>
-                  Tracks app switches & requires a 3s hold to quit.
+                  Tracks app switches & requires a 3s hold to exit.
                 </Text>
               </View>
-              <Switch
+              <Toggle
                 value={strictLockdown}
                 onValueChange={setStrictLockdown}
-                trackColor={{ false: "#1E293B", true: colors.violet }}
-                thumbColor="#FFFFFF"
+                accessibilityLabel="Strict lockdown default"
               />
             </View>
 
             <Pressable
               onPress={handleEnableNotifs}
-              style={[
+              style={({ pressed }) => [
                 styles.notifBtn,
                 notifEnabled && styles.notifBtnActive,
+                pressed && { opacity: 0.85 },
               ]}
             >
               <Bell
@@ -391,24 +442,27 @@ export default function OnboardingScreen() {
                 <Check size={18} color={colors.emeraldBright} />
               ) : null}
             </Pressable>
-          </GlassCard>
+          </GlassSurface>
 
           <View style={styles.actionRow}>
-            <Button
+            <SecondaryButton
               title="Back"
-              variant="secondary"
-              onPress={() => setStep(1)}
+              pill
+              size="lg"
+              onPress={() => goTo(1)}
               style={styles.flex1}
             />
-            <Button
+            <PrimaryButton
               title="Launch StudyOS"
+              pill
+              size="lg"
               onPress={handleFinish}
               loading={saving}
               style={styles.flex2}
-              rightIcon={<Sparkles size={16} color={colors.textPrimary} />}
+              rightIcon={<Sparkles size={16} color="#FFFFFF" />}
             />
           </View>
-        </View>
+        </Animated.View>
       ) : null}
     </Screen>
   );
@@ -422,59 +476,63 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: 12,
   },
-  progressWrap: {
-    flexDirection: "row",
-    gap: 6,
-    alignItems: "center",
+  progressTrack: {
+    flex: 1,
   },
-  progressDot: {
-    width: 8,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255,255,255,0.14)",
-  },
-  progressDotActive: {
-    backgroundColor: colors.violetBright,
-  },
-  progressDotWide: {
-    width: 26,
-    backgroundColor: colors.cyan,
+  stepCount: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+    color: colors.textSubtle,
+    fontVariant: ["tabular-nums"],
   },
   skipText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
-    fontWeight: "600",
     color: colors.textMuted,
   },
   stepWrap: {
-    gap: spacing.lg,
+    gap: spacing.xl,
+  },
+  heroHead: {
+    gap: 8,
+  },
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10.5,
+    color: colors.cyan,
+    letterSpacing: 1.4,
   },
   heading: {
-    fontSize: 28,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 32,
+    lineHeight: 38,
     color: colors.textPrimary,
-    letterSpacing: -0.6,
+    letterSpacing: -0.9,
   },
   sub: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 14,
     color: colors.textMuted,
-    lineHeight: 20,
-    marginTop: -8,
+    lineHeight: 21,
   },
   highlightList: {
-    gap: spacing.md,
+    paddingVertical: 4,
   },
-  highlightCard: {
+  highlightRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    gap: 16,
+    paddingVertical: spacing.lg,
   },
   highlightIcon: {
     width: 48,
     height: 48,
-    borderRadius: 15,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -483,25 +541,38 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   highlightTitle: {
-    fontSize: 15,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15.5,
     color: colors.textPrimary,
+    letterSpacing: -0.2,
   },
   highlightDesc: {
-    fontSize: 12,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13,
     color: colors.textMuted,
-    lineHeight: 18,
+    lineHeight: 19,
   },
-  formCard: {
-    gap: spacing.md,
-    padding: spacing.lg,
+  formInner: {
+    gap: spacing.md + 2,
+    padding: spacing.xl,
   },
   pickerGroup: {
-    gap: 8,
+    gap: 10,
+  },
+  goalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  goalValue: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 14,
+    color: colors.cyan,
+    fontVariant: ["tabular-nums"],
   },
   pickerLabel: {
-    fontSize: 12,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
     color: colors.textSecondary,
   },
   colorRow: {
@@ -509,9 +580,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   colorDot: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -528,9 +599,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
   },
   switchText: {
     flex: 1,
@@ -542,36 +610,38 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   switchTitle: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
     color: colors.textPrimary,
   },
   switchDesc: {
-    fontSize: 11,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
     color: colors.textMuted,
-    lineHeight: 16,
+    lineHeight: 17,
   },
   notifBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: colors.cyanSoft,
+    backgroundColor: colors.cyanSofter,
     borderWidth: 1,
     borderColor: colors.borderCyan,
     borderRadius: radius.md,
-    padding: 12,
+    padding: 13,
   },
   notifBtnActive: {
     backgroundColor: colors.emeraldSoft,
-    borderColor: "rgba(16, 185, 129, 0.36)",
+    borderColor: "rgba(16, 185, 129, 0.30)",
   },
   notifTitle: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
     color: colors.textPrimary,
   },
   notifDesc: {
-    fontSize: 11,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
     color: colors.textMuted,
   },
   actionRow: {

@@ -9,14 +9,33 @@ import {
   type ViewStyle,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Haptics from "expo-haptics";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { useMotion } from "@/context/MotionContext";
+import { haptic, motionSpring } from "@/theme/motion";
 import { colors, gradients, radius, shadows, spacing } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
-interface ButtonProps {
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "outline"
+  | "ghost"
+  | "danger"
+  | "emerald"
+  | "liquid";
+
+export interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "outline" | "ghost" | "danger" | "emerald";
+  variant?: ButtonVariant;
   size?: "sm" | "md" | "lg";
+  pill?: boolean;
   loading?: boolean;
   disabled?: boolean;
   icon?: React.ReactNode;
@@ -31,6 +50,7 @@ export function Button({
   onPress,
   variant = "primary",
   size = "md",
+  pill = false,
   loading = false,
   disabled = false,
   icon,
@@ -39,28 +59,37 @@ export function Button({
   style,
   accessibilityLabel,
 }: ButtonProps) {
+  const { isReducedMotion } = useMotion();
+  const press = useSharedValue(0);
   const isDisabled = disabled || loading;
+
   const heightStyle =
     size === "sm" ? styles.sm : size === "lg" ? styles.lg : styles.md;
   const textSizeStyle =
     size === "sm" ? styles.textSm : size === "lg" ? styles.textLg : styles.textMd;
+  const borderRadius = pill ? radius.pill : size === "sm" ? radius.sm : radius.md;
 
   const textColor =
     variant === "secondary"
       ? colors.textPrimary
       : variant === "outline"
-        ? colors.violetBright
+        ? colors.violetSoftText
         : variant === "ghost"
           ? colors.textSecondary
-          : colors.textPrimary;
+          : "#FFFFFF";
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: isReducedMotion ? 1 : 1 - press.value * 0.025 }],
+    opacity: isDisabled ? 0.46 : 1 - press.value * 0.08,
+  }));
 
   const handlePress = () => {
     if (isDisabled) return;
-    Haptics.impactAsync(
-      variant === "danger"
-        ? Haptics.ImpactFeedbackStyle.Medium
-        : Haptics.ImpactFeedbackStyle.Light,
-    ).catch(() => undefined);
+    if (variant === "danger" || variant === "primary" || variant === "liquid") {
+      haptic.press();
+    } else {
+      haptic.tap();
+    }
     onPress();
   };
 
@@ -83,25 +112,39 @@ export function Button({
     </View>
   );
 
-  if (variant === "primary" || variant === "danger" || variant === "emerald") {
+  const isGradient =
+    variant === "primary" ||
+    variant === "liquid" ||
+    variant === "danger" ||
+    variant === "emerald";
+
+  if (isGradient) {
     const gradColors =
       variant === "danger"
         ? gradients.roseAccent
         : variant === "emerald"
           ? gradients.emeraldAccent
-          : gradients.primaryButton;
+          : variant === "liquid"
+            ? gradients.cyanViolet
+            : gradients.primaryButton;
     return (
-      <Pressable
+      <AnimatedPressable
         disabled={isDisabled}
+        onPressIn={() => {
+          press.value = isReducedMotion ? 1 : withSpring(1, motionSpring.tactile);
+        }}
+        onPressOut={() => {
+          press.value = isReducedMotion ? 0 : withSpring(0, motionSpring.tactile);
+        }}
         onPress={handlePress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
-        style={({ pressed }) => [
+        style={[
           fullWidth && styles.fullWidth,
+          { borderRadius },
           styles.gradientWrap,
-          variant === "primary" && shadows.glowViolet,
-          pressed && !isDisabled && styles.pressed,
-          isDisabled && styles.disabled,
+          (variant === "primary" || variant === "liquid") && shadows.glowViolet,
+          animStyle,
           style,
         ]}
       >
@@ -109,35 +152,69 @@ export function Button({
           colors={gradColors}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={[styles.base, heightStyle]}
+          style={[styles.base, heightStyle, { borderRadius }]}
         >
+          <LinearGradient
+            pointerEvents="none"
+            colors={[
+              "rgba(255,255,255,0.04)",
+              "rgba(255,255,255,0.28)",
+              "rgba(255,255,255,0.04)",
+            ]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.topSpecular}
+          />
           {content}
         </LinearGradient>
-      </Pressable>
+      </AnimatedPressable>
     );
   }
 
   return (
-    <Pressable
+    <AnimatedPressable
       disabled={isDisabled}
+      onPressIn={() => {
+        press.value = isReducedMotion ? 1 : withSpring(1, motionSpring.tactile);
+      }}
+      onPressOut={() => {
+        press.value = isReducedMotion ? 0 : withSpring(0, motionSpring.tactile);
+      }}
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
-      style={({ pressed }) => [
+      style={[
         fullWidth && styles.fullWidth,
         styles.base,
         heightStyle,
+        { borderRadius },
         variant === "secondary" && styles.secondary,
         variant === "outline" && styles.outline,
         variant === "ghost" && styles.ghost,
-        pressed && !isDisabled && styles.pressed,
-        isDisabled && styles.disabled,
+        animStyle,
         style,
       ]}
     >
+      {variant === "secondary" ? (
+        <LinearGradient
+          pointerEvents="none"
+          colors={gradients.specularRim}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.topSpecular}
+        />
+      ) : null}
       {content}
-    </Pressable>
+    </AnimatedPressable>
   );
+}
+
+export function PrimaryButton(props: Omit<ButtonProps, "variant">) {
+  return <Button {...props} variant="primary" />;
+}
+
+export function SecondaryButton(props: Omit<ButtonProps, "variant">) {
+  return <Button {...props} variant="secondary" />;
 }
 
 const styles = StyleSheet.create({
@@ -145,25 +222,32 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   gradientWrap: {
-    borderRadius: radius.md,
     overflow: "hidden",
   },
   base: {
-    borderRadius: radius.md,
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: spacing.lg,
+    overflow: "hidden",
+    position: "relative",
+  },
+  topSpecular: {
+    position: "absolute",
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1,
   },
   sm: {
     minHeight: 38,
     paddingHorizontal: spacing.md,
   },
   md: {
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: spacing.lg,
   },
   lg: {
-    minHeight: 52,
+    minHeight: 54,
     paddingHorizontal: spacing.xl,
   },
   content: {
@@ -173,37 +257,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   textBase: {
-    fontWeight: "600",
     letterSpacing: -0.1,
   },
   textSm: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
   },
   textMd: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
   },
   textLg: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 15,
-    fontWeight: "700",
   },
   secondary: {
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: "rgba(255, 255, 255, 0.065)",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "rgba(255, 255, 255, 0.11)",
   },
   outline: {
-    backgroundColor: colors.violetSoft,
+    backgroundColor: colors.violetSofter,
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
   ghost: {
     backgroundColor: "transparent",
-  },
-  pressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
-  },
-  disabled: {
-    opacity: 0.48,
   },
 });

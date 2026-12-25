@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from "react-native";
@@ -12,17 +11,12 @@ import { router } from "expo-router";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import {
-  Bell,
   Check,
-  Database,
   Download,
   ExternalLink,
   LogOut,
   RefreshCw,
-  Shield,
-  Sliders,
   Trash2,
-  User,
 } from "lucide-react-native";
 import {
   AppHeader,
@@ -30,11 +24,18 @@ import {
   Button,
   Chip,
   ConfirmDialog,
-  GlassCard,
-  Input,
+  GlassDivider,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
+  ProgressBar,
   Screen,
+  SecondaryButton,
+  SegmentedRail,
+  Toggle,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion, type MotionPreference } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -57,6 +58,7 @@ import {
 } from "@/lib/constants";
 import { getDateKeyInTimeZone } from "@/lib/date-utils";
 import { clearVaultItems } from "@/lib/vault-storage";
+import { haptic } from "@/theme/motion";
 import {
   colors,
   radius,
@@ -65,24 +67,26 @@ import {
   SUBJECT_PALETTES,
   type SubjectColor,
 } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 type SectionKey = "identity" | "focus" | "alerts" | "security" | "data";
 
-const SECTIONS: Array<{ key: SectionKey; label: string; icon: typeof User }> = [
-  { key: "identity", label: "Profile", icon: User },
-  { key: "focus", label: "Study & Focus", icon: Sliders },
-  { key: "alerts", label: "Alerts", icon: Bell },
-  { key: "security", label: "Security", icon: Shield },
-  { key: "data", label: "Data", icon: Database },
+const SECTIONS: Array<{ key: SectionKey; label: string }> = [
+  { key: "identity", label: "Profile" },
+  { key: "focus", label: "Study & Motion" },
+  { key: "alerts", label: "Alerts" },
+  { key: "security", label: "Security" },
+  { key: "data", label: "Data" },
 ];
 
 export default function SettingsScreen() {
   const { user, profile, refreshProfile, signOut } = useAuth();
+  const { preference, setPreference, isReducedMotion } = useMotion();
   const { timeZone, refreshWorkspace, resyncSmartReminders } = useWorkspace();
   const { showToast } = useToast();
 
-  // Single mounted section state (fixes web audit duplicate DOM/ID bug!)
   const [section, setSection] = useState<SectionKey>("identity");
+  const [motionPreviewPct, setMotionPreviewPct] = useState(0.72);
 
   // Profile Identity
   const [fullName, setFullName] = useState(profile?.fullName ?? "");
@@ -150,7 +154,7 @@ export default function SettingsScreen() {
         return;
       }
       await refreshProfile();
-      showToast("Profile updated!", "success");
+      showToast("Profile updated", "success");
     } finally {
       setSavingId(false);
     }
@@ -172,7 +176,7 @@ export default function SettingsScreen() {
         return;
       }
       await refreshProfile();
-      showToast("Study defaults saved!", "success");
+      showToast("Study defaults saved", "success");
     } finally {
       setSavingFocus(false);
     }
@@ -192,7 +196,7 @@ export default function SettingsScreen() {
       }
       await refreshProfile();
       await resyncSmartReminders().catch(() => undefined);
-      showToast("Schedule & alert preferences saved!", "success");
+      showToast("Alert preferences saved", "success");
     } finally {
       setSavingAlerts(false);
     }
@@ -214,7 +218,6 @@ export default function SettingsScreen() {
   };
 
   const handlePasswordChange = async () => {
-    // Client-side match validation (fixing web audit gap!)
     if (newPassword.length < 8) {
       showToast("Password must be at least 8 characters.", "error");
       return;
@@ -232,7 +235,7 @@ export default function SettingsScreen() {
       }
       setNewPassword("");
       setConfirmPassword("");
-      showToast("Password updated successfully!", "success");
+      showToast("Password updated", "success");
     } finally {
       setSavingPass(false);
     }
@@ -274,7 +277,7 @@ export default function SettingsScreen() {
       if (!res.success) showToast(res.error ?? "Failed to clear tasks.", "error");
       else {
         await refreshWorkspace({ silent: true });
-        showToast("Cleared completed personal tasks.", "info");
+        showToast("Cleared completed personal tasks", "info");
       }
       setConfirmClearTasks(false);
     } finally {
@@ -290,7 +293,7 @@ export default function SettingsScreen() {
       if (!res.success) showToast(res.error ?? "Failed to reset logs.", "error");
       else {
         await refreshWorkspace({ silent: true });
-        showToast("All focus session logs cleared.", "info");
+        showToast("All focus session logs cleared", "info");
       }
       setConfirmResetLogs(false);
     } finally {
@@ -312,12 +315,19 @@ export default function SettingsScreen() {
   const emailVerified = Boolean(profile?.emailConfirmedAt);
 
   return (
-    <Screen scroll keyboardAware contentContainerStyle={styles.content}>
-      <AppHeader
-        title="Settings"
-        subtitle="Personalize StudyOS Android"
-      />
-
+    <Screen
+      scroll
+      keyboardAware
+      provideBlurTarget
+      contentContainerStyle={styles.content}
+      header={
+        <AppHeader
+          overline="PREFERENCES"
+          title="Settings"
+          subtitle="StudyOS Midnight Aurora controls"
+        />
+      }
+    >
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -334,13 +344,13 @@ export default function SettingsScreen() {
       </ScrollView>
 
       {section === "identity" ? (
-        <GlassCard style={styles.card}>
-          <Input label="Full Name" value={fullName} onChangeText={setFullName} />
-          <Input label="Class / Grade / Semester" value={className} onChangeText={setClassName} />
-          <Input label="School / College" value={schoolName} onChangeText={setSchoolName} />
-          <Input label="Stream / Board / Target Exam" value={streamOrBoard} onChangeText={setStreamOrBoard} />
-          <Input label="Academic Year" value={academicYear} onChangeText={setAcademicYear} />
-          <Input label="Bio / Study Motto" value={bio} onChangeText={setBio} multiline />
+        <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
+          <GlassInput label="Full Name" value={fullName} onChangeText={setFullName} />
+          <GlassInput label="Class / Grade / Semester" value={className} onChangeText={setClassName} />
+          <GlassInput label="School / College" value={schoolName} onChangeText={setSchoolName} />
+          <GlassInput label="Stream / Board / Target Exam" value={streamOrBoard} onChangeText={setStreamOrBoard} />
+          <GlassInput label="Academic Year" value={academicYear} onChangeText={setAcademicYear} />
+          <GlassInput label="Bio / Study Motto" value={bio} onChangeText={setBio} multiline />
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Avatar Accent</Text>
             <View style={styles.colorRow}>
@@ -350,98 +360,108 @@ export default function SettingsScreen() {
                 return (
                   <Pressable
                     key={key}
-                    onPress={() => setAvatarColor(key)}
+                    onPress={() => {
+                      haptic.tick();
+                      setAvatarColor(key);
+                    }}
                     style={[
                       styles.colorDot,
                       { backgroundColor: p.hex },
                       active && styles.colorDotActive,
                     ]}
                   >
-                    {active ? <Check size={14} color="#fff" /> : null}
+                    {active ? <Check size={14} color="#FFFFFF" strokeWidth={3} /> : null}
                   </Pressable>
                 );
               })}
             </View>
           </View>
-          <Button
-            title="Save Profile"
-            loading={savingId}
-            onPress={handleSaveIdentity}
-            fullWidth
-          />
-        </GlassCard>
+          <PrimaryButton title="Save Profile" pill loading={savingId} onPress={handleSaveIdentity} fullWidth />
+        </GlassSurface>
       ) : null}
 
       {section === "focus" ? (
-        <GlassCard style={styles.card}>
-          <Input
-            label="Daily Study Goal (0.5 – 16 hours)"
-            value={dailyGoalHours}
-            onChangeText={setDailyGoalHours}
-            keyboardType="decimal-pad"
-            hint="Supports half-hour precision like 0.5h, 2.5h, or 5h."
-          />
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Default Focus Duration</Text>
-            <View style={styles.wrapRow}>
-              {FOCUS_DURATION_OPTIONS.map((m) => (
-                <Chip
-                  key={m}
-                  label={`${m}m`}
-                  selected={focusMins === m}
-                  onPress={() => setFocusMins(m)}
-                />
-              ))}
-            </View>
-          </View>
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Default Break Duration</Text>
-            <View style={styles.wrapRow}>
-              {BREAK_DURATION_OPTIONS.map((m) => (
-                <Chip
-                  key={m}
-                  label={`${m}m`}
-                  selected={breakMins === m}
-                  onPress={() => setBreakMins(m)}
-                />
-              ))}
-            </View>
-          </View>
-          <View style={styles.switchRow}>
-            <View style={styles.flex1}>
-              <Text style={styles.switchTitle}>Strict Lockdown Default</Text>
-              <Text style={styles.switchSub}>Block back press & count app switches.</Text>
-            </View>
-            <Switch
-              value={strictDefault}
-              onValueChange={setStrictDefault}
-              trackColor={{ false: "#1E293B", true: colors.violet }}
-              thumbColor="#fff"
+        <View style={styles.stack}>
+          {/* Motion & Reduced-Motion Live Preview */}
+          <GlassSurface material="crystal" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
+            <Text style={styles.sectionTitle}>Motion & Accessibility</Text>
+            <SegmentedRail<MotionPreference>
+              value={preference}
+              onChange={(next) => {
+                setPreference(next).catch(() => undefined);
+                setMotionPreviewPct((p) => (p > 0.5 ? 0.28 : 0.88));
+              }}
+              options={[
+                { value: "system", label: "System" },
+                { value: "full", label: "Full" },
+                { value: "reduced", label: "Reduced" },
+              ]}
             />
-          </View>
-          <View style={styles.switchRow}>
-            <View style={styles.flex1}>
-              <Text style={styles.switchTitle}>Completion Alarm Sound</Text>
-              <Text style={styles.switchSub}>Play chime & vibrate at 00:00.</Text>
-            </View>
-            <Switch
-              value={alarmDefault}
-              onValueChange={setAlarmDefault}
-              trackColor={{ false: "#1E293B", true: colors.cyanDark }}
-              thumbColor="#fff"
+            <Pressable
+              onPress={() => setMotionPreviewPct((p) => (p > 0.5 ? 0.24 : 0.92))}
+              style={styles.previewStrip}
+            >
+              <Text style={styles.previewLabel}>
+                {isReducedMotion ? "Reduced motion active — instant fades" : "Fluid motion active — tap to preview"}
+              </Text>
+              <ProgressBar progress={motionPreviewPct} height={4.5} />
+            </Pressable>
+          </GlassSurface>
+
+          <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
+            <GlassInput
+              label="Daily Study Goal (0.5 – 16 hours)"
+              value={dailyGoalHours}
+              onChangeText={setDailyGoalHours}
+              keyboardType="decimal-pad"
+              hint="Supports half-hour precision like 0.5h, 2.5h, or 5h."
             />
-          </View>
-          <Button
-            title="Save Study Defaults"
-            loading={savingFocus}
-            onPress={handleSaveFocus}
-            fullWidth
-          />
-        </GlassCard>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Default Focus Duration</Text>
+              <View style={styles.wrapRow}>
+                {FOCUS_DURATION_OPTIONS.map((m) => (
+                  <Chip key={m} label={`${m}m`} selected={focusMins === m} onPress={() => setFocusMins(m)} />
+                ))}
+              </View>
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Default Break Duration</Text>
+              <View style={styles.wrapRow}>
+                {BREAK_DURATION_OPTIONS.map((m) => (
+                  <Chip key={m} label={`${m}m`} selected={breakMins === m} onPress={() => setBreakMins(m)} />
+                ))}
+              </View>
+            </View>
+
+            <GlassDivider fadeEdges />
+
+            <View style={styles.switchRow}>
+              <View style={styles.flex1}>
+                <Text style={styles.switchTitle}>Strict Lockdown Default</Text>
+                <Text style={styles.switchSub}>Block back press & count app switches.</Text>
+              </View>
+              <Toggle value={strictDefault} onValueChange={setStrictDefault} />
+            </View>
+
+            <View style={styles.switchRow}>
+              <View style={styles.flex1}>
+                <Text style={styles.switchTitle}>Completion Alarm Sound</Text>
+                <Text style={styles.switchSub}>Play chime & vibrate at 00:00.</Text>
+              </View>
+              <Toggle
+                value={alarmDefault}
+                onValueChange={setAlarmDefault}
+                accentColor={colors.cyanDark}
+              />
+            </View>
+
+            <PrimaryButton title="Save Study Defaults" pill loading={savingFocus} onPress={handleSaveFocus} fullWidth />
+          </GlassSurface>
+        </View>
       ) : null}
 
       {section === "alerts" ? (
-        <GlassCard style={styles.card}>
+        <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Exam Alert Lead Time</Text>
             <View style={styles.wrapRow}>
@@ -468,46 +488,40 @@ export default function SettingsScreen() {
               ))}
             </View>
           </View>
-          <Button
-            title="Save Alert Settings"
-            loading={savingAlerts}
-            onPress={handleSaveAlerts}
-            fullWidth
-          />
-          <Button
+          <PrimaryButton title="Save Alert Settings" pill loading={savingAlerts} onPress={handleSaveAlerts} fullWidth />
+          <SecondaryButton
             title="Resync Phone Reminders Now"
-            variant="secondary"
+            pill
             loading={resyncing}
             icon={<RefreshCw size={15} color={colors.cyan} />}
             onPress={async () => {
               setResyncing(true);
               try {
                 const count = await resyncSmartReminders();
-                showToast(`Synced ${count} phone reminder${count === 1 ? "" : "s"}.`, "success");
+                showToast(`Synced ${count} phone reminder${count === 1 ? "" : "s"}`, "success");
               } finally {
                 setResyncing(false);
               }
             }}
             fullWidth
           />
-        </GlassCard>
+        </GlassSurface>
       ) : null}
 
       {section === "security" ? (
         <View style={styles.stack}>
-          <GlassCard style={styles.card}>
+          <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
             <View style={styles.emailHeader}>
               <View style={styles.flex1}>
                 <Text style={styles.label}>Active Account Email</Text>
                 <Text style={styles.emailValue}>{profile?.email}</Text>
               </View>
-              {/* Truthful email verification badge (fixes hardcoded web badge bug!) */}
               <Badge
                 label={emailVerified ? "Verified" : "Unverified"}
                 variant={emailVerified ? "emerald" : "amber"}
               />
             </View>
-            <Input
+            <GlassInput
               label="Change Email Address"
               placeholder="new-email@student.com"
               value={newEmail}
@@ -515,18 +529,18 @@ export default function SettingsScreen() {
               autoCapitalize="none"
               keyboardType="email-address"
             />
-            <Button
+            <SecondaryButton
               title="Request Email Change"
-              variant="secondary"
+              pill
               loading={savingEmail}
               onPress={handleEmailChange}
               fullWidth
             />
-          </GlassCard>
+          </GlassSurface>
 
-          <GlassCard style={styles.card}>
+          <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
             <Text style={styles.sectionTitle}>Update Password</Text>
-            <Input
+            <GlassInput
               label="New Password"
               placeholder="Minimum 8 characters"
               value={newPassword}
@@ -534,7 +548,7 @@ export default function SettingsScreen() {
               secureTextEntry
               autoCapitalize="none"
             />
-            <Input
+            <GlassInput
               label="Confirm New Password"
               placeholder="Re-enter password"
               value={confirmPassword}
@@ -542,81 +556,76 @@ export default function SettingsScreen() {
               secureTextEntry
               autoCapitalize="none"
             />
-            <Button
-              title="Update Password"
-              loading={savingPass}
-              onPress={handlePasswordChange}
-              fullWidth
-            />
-          </GlassCard>
+            <PrimaryButton title="Update Password" pill loading={savingPass} onPress={handlePasswordChange} fullWidth />
+          </GlassSurface>
         </View>
       ) : null}
 
       {section === "data" ? (
         <View style={styles.stack}>
-          <GlassCard style={styles.card}>
+          <GlassSurface material="obsidian" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
             <Text style={styles.sectionTitle}>Backup & Session</Text>
-            <Button
+            <SecondaryButton
               title="Export Full JSON Backup"
-              variant="secondary"
+              pill
               loading={exporting}
-              icon={<Download size={16} color={colors.cyan} />}
+              icon={<Download size={15} color={colors.cyan} />}
               onPress={handleExportBackup}
               fullWidth
             />
             <Button
               title="Sign Out"
+              pill
               variant="outline"
-              icon={<LogOut size={16} color={colors.violetBright} />}
+              icon={<LogOut size={15} color={colors.violetSoftText} />}
               onPress={() => setConfirmSignOut(true)}
               fullWidth
             />
-          </GlassCard>
+          </GlassSurface>
 
-          <GlassCard variant="danger" style={styles.card}>
+          <GlassSurface material="danger" borderRadius={radius.xl} blurIntensity={0} contentStyle={styles.card}>
             <Text style={[styles.sectionTitle, { color: colors.roseBright }]}>
               Danger Zone
             </Text>
-            <Button
+            <SecondaryButton
               title="Clear Completed Personal Tasks"
-              variant="secondary"
-              icon={<Trash2 size={15} color={colors.roseBright} />}
+              pill
+              icon={<Trash2 size={14} color={colors.roseBright} />}
               onPress={() => setConfirmClearTasks(true)}
               fullWidth
             />
-            <Button
+            <SecondaryButton
               title="Reset All Focus Logs"
-              variant="secondary"
-              icon={<Trash2 size={15} color={colors.roseBright} />}
+              pill
+              icon={<Trash2 size={14} color={colors.roseBright} />}
               onPress={() => setConfirmResetLogs(true)}
               fullWidth
             />
-            <Button
+            <SecondaryButton
               title="Clear Local Study Vault"
-              variant="secondary"
+              pill
               onPress={async () => {
                 if (user) await clearVaultItems(user.id);
-                showToast("Local Study Vault cleared.", "info");
+                showToast("Local Study Vault cleared", "info");
               }}
               fullWidth
             />
             <View style={styles.deleteNote}>
               <Text style={styles.deleteNoteText}>
-                Permanent authentication account deletion requires server admin
-                verification and is performed safely from the StudyOS web
-                Settings page.
+                Permanent account deletion requires server admin verification and is handled safely on the StudyOS web Settings page.
               </Text>
               <Button
-                title="Open Web Account Settings"
+                title="Open Web Settings"
+                pill
                 size="sm"
                 variant="danger"
-                icon={<ExternalLink size={14} color="#fff" />}
+                icon={<ExternalLink size={14} color="#FFFFFF" />}
                 onPress={() =>
                   Linking.openURL(`${STUDYOS_WEB_URL}/settings`).catch(() => undefined)
                 }
               />
             </View>
-          </GlassCard>
+          </GlassSurface>
         </View>
       ) : null}
 
@@ -655,13 +664,35 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingBottom: spacing.xxxl },
+  content: { gap: spacing.lg, paddingBottom: spacing.xxxl },
   tabsScroll: { gap: 8, paddingVertical: 2 },
   stack: { gap: spacing.md },
-  card: { gap: spacing.md },
+  card: { padding: spacing.xl, gap: spacing.md + 2 },
   fieldGroup: { gap: 8 },
-  label: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
-  sectionTitle: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
+  label: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
+  sectionTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15.5,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  previewStrip: {
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: 12,
+    gap: 9,
+  },
+  previewLabel: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    color: colors.textMuted,
+  },
   wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   colorRow: { flexDirection: "row", gap: 10 },
   colorDot: {
@@ -671,27 +702,38 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  colorDotActive: { borderWidth: 2.5, borderColor: "#fff" },
-  switchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-  },
+  colorDotActive: { borderWidth: 2.5, borderColor: "#FFFFFF" },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex1: { flex: 1 },
-  switchTitle: { fontSize: 13, fontWeight: "700", color: colors.textPrimary },
-  switchSub: { fontSize: 11, color: colors.textMuted },
+  switchTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    color: colors.textPrimary,
+  },
+  switchSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textMuted,
+  },
   emailHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  emailValue: { fontSize: 14, fontWeight: "600", color: colors.textPrimary, marginTop: 2 },
+  emailValue: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    color: colors.textPrimary,
+    marginTop: 2,
+  },
   deleteNote: {
     gap: 10,
     padding: 12,
     borderRadius: radius.md,
-    backgroundColor: "rgba(0,0,0,0.22)",
+    backgroundColor: "rgba(0,0,0,0.24)",
     borderWidth: 1,
-    borderColor: "rgba(244,63,94,0.25)",
+    borderColor: "rgba(244,63,94,0.24)",
   },
-  deleteNoteText: { fontSize: 11, color: colors.textSecondary, lineHeight: 16 },
+  deleteNoteText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    color: colors.textSecondary,
+    lineHeight: 17,
+  },
 });

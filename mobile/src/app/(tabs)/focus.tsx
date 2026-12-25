@@ -2,46 +2,48 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AppState,
   BackHandler,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   Vibration,
   View,
 } from "react-native";
 import { useAudioPlayer } from "expo-audio";
-import * as Haptics from "expo-haptics";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import Animated from "react-native-reanimated";
 import {
-  AlertTriangle,
-  BellRing,
-  CheckCircle2,
-  Clock,
-  Flame,
   Pause,
   Play,
   Plus,
   RotateCcw,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   Volume2,
 } from "lucide-react-native";
 import {
+  AnimatedRing,
   Badge,
-  BottomSheet,
   Button,
   Chip,
   ConfirmDialog,
-  GlassCard,
-  Input,
+  GlassDivider,
+  GlassInput,
+  GlassSurface,
+  PrimaryButton,
   Screen,
+  SecondaryButton,
   SectionHeader,
+  SegmentedRail,
+  Toggle,
 } from "@/components/ui";
-import { ProgressRing } from "@/components/charts/StudyCharts";
+import {
+  FocusAlarmModal,
+  FocusManualLogSheet,
+  StrictLockdownModal,
+} from "@/components/features/focus/FocusOverlays";
 import { useAuth } from "@/context/AuthContext";
+import { useMotion } from "@/context/MotionContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { deleteStudySession, logStudySession } from "@/lib/api";
@@ -64,13 +66,16 @@ import {
   scheduleFocusCompletionNotification,
   sendDistractionWarningNotification,
 } from "@/lib/notifications";
-import { colors, radius, shadows, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { enterSection, haptic } from "@/theme/motion";
+import { colors, radius, spacing, SUBJECT_PALETTES } from "@/theme/tokens";
+import { FONT_FAMILY } from "@/theme/typography";
 
 const HOLD_EXIT_MS = 3000;
 const KEEP_AWAKE_TAG = "studyos-focus-timer";
 
 export default function FocusScreen() {
   const { user, profile } = useAuth();
+  const { isReducedMotion } = useMotion();
   const {
     subjects,
     sessions,
@@ -125,7 +130,7 @@ export default function FocusScreen() {
     wasBreak: boolean;
   } | null>(null);
 
-  // Refs to avoid stale closures in intervals & AppState listeners
+  // Refs to prevent stale closures
   const endTimestampRef = useRef<number | null>(null);
   const sessionStartIsoRef = useRef<string>(new Date().toISOString());
   const completionFiredRef = useRef(false);
@@ -197,12 +202,12 @@ export default function FocusScreen() {
       });
       if (res.success) {
         await refreshWorkspace({ silent: true });
-        showToast(`Logged ${mins}m of ${activeSubjectName}!`, "success");
+        showToast(`Logged ${mins}m of ${activeSubjectName}`, "success");
       } else {
         showToast(res.error ?? "Failed to log session.", "error");
       }
     } else if (isBreak) {
-      showToast("Break finished! Ready for your next block.", "info");
+      showToast("Break finished — ready for your next block.", "info");
     }
   }, [
     isBreak,
@@ -270,7 +275,7 @@ export default function FocusScreen() {
     };
   }, []);
 
-  // Apply Smart Plan prefill context (fixes web audit bug where Focus dropped context!)
+  // Apply Smart Plan prefill context
   useEffect(() => {
     if (!focusPrefill) return;
     if (!isRunning && !isPaused) {
@@ -287,7 +292,6 @@ export default function FocusScreen() {
     }
   }, [focusPrefill, isRunning, isPaused, clearFocusPrefill, showToast]);
 
-  // Persist draft note/subject
   useEffect(() => {
     if (!hydratedRef.current) return;
     saveFocusDraft(goalNote, selectedSubjectId).catch(() => undefined);
@@ -349,20 +353,17 @@ export default function FocusScreen() {
     goalNote,
   ]);
 
-  // Android hardware back button protection during strict lockdown
+  // Android hardware back protection during strict lockdown
   useEffect(() => {
     if (!lockdownOpen) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
-        () => undefined,
-      );
+      haptic.warning();
       showToast("Hold 'Quit Session' for 3 seconds to exit lockdown.", "info");
       return true;
     });
     return () => sub.remove();
   }, [lockdownOpen, showToast]);
 
-  // Clean timers on unmount
   useEffect(() => {
     return () => {
       if (alarmIntervalRef.current) clearInterval(alarmIntervalRef.current);
@@ -407,7 +408,7 @@ export default function FocusScreen() {
       setLockdownOpen(true);
     }
     activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    haptic.press();
 
     persistSnapshot(true, false, baseSec);
     scheduleFocusCompletionNotification({
@@ -458,7 +459,7 @@ export default function FocusScreen() {
         });
         if (res.success) {
           await refreshWorkspace({ silent: true });
-          showToast(`Saved ${elapsedMins}m partial progress!`, "success");
+          showToast(`Saved ${elapsedMins}m partial progress`, "success");
         }
       }
     },
@@ -475,9 +476,7 @@ export default function FocusScreen() {
   );
 
   abortQuitRef.current = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
-      () => undefined,
-    );
+    haptic.warning();
     finishAndReset(true).catch(() => undefined);
   };
 
@@ -570,7 +569,7 @@ export default function FocusScreen() {
       }
       setManualOpen(false);
       await refreshWorkspace({ silent: true });
-      showToast(`Logged ${mins}m study session!`, "success");
+      showToast(`Logged ${mins}m study session`, "success");
     } finally {
       setLoggingManual(false);
     }
@@ -587,7 +586,7 @@ export default function FocusScreen() {
       }
       setDeleteTargetId(null);
       await refreshWorkspace({ silent: true });
-      showToast("Session deleted.", "info");
+      showToast("Session deleted", "info");
     } finally {
       setDeleting(false);
     }
@@ -595,421 +594,322 @@ export default function FocusScreen() {
 
   const progress =
     plannedSeconds > 0 ? 1 - remainingSeconds / plannedSeconds : 0;
+  const activeSeg: "pomodoro" | "deep" | "sprint" | "break" =
+    presetId === "custom" ? "pomodoro" : presetId;
 
   return (
     <Screen
       scroll
+      auroraIntensity="focus"
+      auroraBreathing={isRunning}
+      provideBlurTarget
       refreshing={refreshing}
       onRefresh={() => refreshWorkspace()}
-      bottomInsetSpace={112}
+      bottomInsetSpace={spacing.dockClearance + 12}
       contentContainerStyle={styles.content}
     >
-      <View style={styles.headerRow}>
+      <Animated.View entering={enterSection(0, isReducedMotion)} style={styles.headerRow}>
         <View style={styles.flex1}>
-          <Text style={styles.title}>Focus Mode</Text>
+          <Text style={styles.overline}>SANCTUARY</Text>
+          <Text style={styles.title}>Focus</Text>
           <Text style={styles.subtitle}>
             {formatDurationCompact(analytics.focusedTodayMinutes)} today ·{" "}
             {formatDurationCompact(analytics.focusedWeekMinutes)} this week
           </Text>
         </View>
-        <Button
+        <SecondaryButton
           title="Log"
+          pill
           size="sm"
-          variant="secondary"
-          icon={<Plus size={15} color={colors.cyan} />}
+          icon={<Plus size={14} color={colors.cyan} />}
           onPress={() => {
             setManualSubjectId(selectedSubjectId);
             setManualOpen(true);
           }}
         />
-      </View>
+      </Animated.View>
 
-      {/* Main Timer Card */}
-      <GlassCard variant="highlight" style={styles.timerCard}>
-        <View style={styles.modeBadgeRow}>
-          <Badge
-            label={isBreak ? "RECOVERY BREAK" : activeSubjectName.toUpperCase()}
-            variant={isBreak ? "emerald" : "cyan"}
-          />
-          {strictMode && !isBreak ? (
+      {/* Mode Switcher Rail */}
+      <Animated.View entering={enterSection(1, isReducedMotion)}>
+        <SegmentedRail<"pomodoro" | "deep" | "sprint" | "break">
+          value={activeSeg}
+          onChange={selectPreset}
+          options={[
+            { value: "pomodoro", label: `${defaultFocusMins}m` },
+            { value: "deep", label: "Deep 50m" },
+            { value: "sprint", label: "15m" },
+            { value: "break", label: `Break ${defaultBreakMins}m` },
+          ]}
+        />
+      </Animated.View>
+
+      {/* Luminous Crystal Timer Sanctuary */}
+      <Animated.View entering={enterSection(2, isReducedMotion)}>
+        <GlassSurface
+          material="crystal"
+          borderRadius={radius.xxl}
+          blurIntensity={18}
+          contentStyle={styles.timerCard}
+        >
+          <View style={styles.badgeRow}>
             <Badge
-              label="Strict Lockdown"
-              variant="violet"
-              icon={<ShieldCheck size={11} color={colors.violetBright} />}
+              label={isBreak ? "RECOVERY BREAK" : activeSubjectName.toUpperCase()}
+              variant={isBreak ? "emerald" : "cyan"}
             />
-          ) : null}
-        </View>
-
-        <ProgressRing
-          progress={progress}
-          size={212}
-          strokeWidth={12}
-          startColor={isBreak ? colors.emerald : colors.violetBright}
-          endColor={isBreak ? colors.cyan : colors.cyan}
-          centerTitle={formatClockMMSS(remainingSeconds)}
-          centerSubtitle={
-            isRunning
-              ? isBreak
-                ? "Resting..."
-                : "In deep focus"
-              : isPaused
-                ? "Paused"
-                : `${Math.round(plannedSeconds / 60)} min session`
-          }
-        />
-
-        {goalNote.trim() ? (
-          <Text style={styles.goalPreview} numberOfLines={2}>
-            “{goalNote.trim()}”
-          </Text>
-        ) : null}
-
-        <View style={styles.primaryControls}>
-          {isRunning ? (
-            <Button
-              title="Pause"
-              variant="secondary"
-              size="lg"
-              icon={<Pause size={18} color={colors.textPrimary} />}
-              onPress={handlePause}
-              style={styles.flex2}
-            />
-          ) : (
-            <Button
-              title={isPaused ? "Resume Focus" : isBreak ? "Start Break" : "Start Focus"}
-              size="lg"
-              variant={isBreak ? "emerald" : "primary"}
-              icon={<Play size={18} color="#fff" />}
-              onPress={handleStart}
-              style={styles.flex2}
-            />
-          )}
-          <Button
-            title="Reset"
-            variant="secondary"
-            size="lg"
-            icon={<RotateCcw size={17} color={colors.textSecondary} />}
-            onPress={() => guardedSwitch(() => finishAndReset(false))}
-            style={styles.flex1}
-          />
-        </View>
-      </GlassCard>
-
-      {/* Presets */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipsScroll}
-      >
-        {FOCUS_PRESETS.map((p) => {
-          const displayMins =
-            p.id === "break"
-              ? defaultBreakMins
-              : p.id === "pomodoro"
-                ? defaultFocusMins
-                : p.minutes;
-          return (
-            <Chip
-              key={p.id}
-              label={`${p.label} (${displayMins}m)`}
-              selected={presetId === p.id}
-              onPress={() => selectPreset(p.id)}
-            />
-          );
-        })}
-      </ScrollView>
-
-      {/* Session Configuration */}
-      <GlassCard style={styles.configCard}>
-        <Text style={styles.configHeading}>Session Setup</Text>
-
-        <View style={styles.customRow}>
-          <Input
-            label="Custom Minutes (1–180)"
-            value={customMinutes}
-            onChangeText={setCustomMinutes}
-            keyboardType="number-pad"
-            containerStyle={styles.flex1}
-          />
-          <Button
-            title="Set"
-            variant="outline"
-            onPress={applyCustomMinutes}
-            style={{ marginTop: 20 }}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Subject</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-          >
-            <Chip
-              label="General Study"
-              selected={selectedSubjectId === null}
-              onPress={() => setSelectedSubjectId(null)}
-            />
-            {subjects.map((sub) => (
-              <Chip
-                key={sub.id}
-                label={sub.name}
-                dotColor={SUBJECT_PALETTES[sub.color].hex}
-                selected={selectedSubjectId === sub.id}
-                onPress={() => setSelectedSubjectId(sub.id)}
+            {strictMode && !isBreak ? (
+              <Badge
+                label="Lockdown"
+                variant="violet"
+                icon={<ShieldCheck size={11} color={colors.violetBright} />}
               />
-            ))}
-          </ScrollView>
-        </View>
-
-        <Input
-          label="Session Goal (Optional)"
-          placeholder="Finish 15 integration questions..."
-          value={goalNote}
-          onChangeText={setGoalNote}
-        />
-
-        <View style={styles.switchRow}>
-          <View style={styles.flex1}>
-            <View style={styles.iconLine}>
-              <ShieldCheck size={15} color={colors.violetBright} />
-              <Text style={styles.switchTitle}>Strict Lockdown</Text>
-            </View>
-            <Text style={styles.switchSub}>
-              Fullscreen mode, back-button block & strike counter.
-            </Text>
+            ) : null}
           </View>
-          <Switch
-            value={strictMode}
-            onValueChange={setStrictMode}
-            trackColor={{ false: "#1E293B", true: colors.violet }}
-            thumbColor="#fff"
-          />
-        </View>
 
-        <View style={styles.switchRow}>
-          <View style={styles.flex1}>
-            <View style={styles.iconLine}>
-              <Volume2 size={15} color={colors.cyan} />
-              <Text style={styles.switchTitle}>Completion Alarm Sound</Text>
-            </View>
-            <Text style={styles.switchSub}>
-              Plays chime + vibration when the timer reaches 00:00.
+          <AnimatedRing
+            progress={progress}
+            size={224}
+            strokeWidth={11}
+            mode="timer"
+            startColor={isBreak ? colors.emerald : colors.violet}
+            endColor={colors.cyan}
+          >
+            <Text maxFontSizeMultiplier={1.1} style={styles.clock}>
+              {formatClockMMSS(remainingSeconds)}
             </Text>
-          </View>
-          <Switch
-            value={alarmEnabled}
-            onValueChange={setAlarmEnabled}
-            trackColor={{ false: "#1E293B", true: colors.cyanDark }}
-            thumbColor="#fff"
-          />
-        </View>
-      </GlassCard>
+            <Text style={styles.clockSub}>
+              {isRunning
+                ? isBreak
+                  ? "Recover calmly"
+                  : "In deep focus"
+                : isPaused
+                  ? "Paused"
+                  : `${Math.round(plannedSeconds / 60)} min block`}
+            </Text>
+          </AnimatedRing>
 
-      {/* Recent Study Sessions */}
+          {goalNote.trim() ? (
+            <Text style={styles.goalPreview} numberOfLines={2}>
+              “{goalNote.trim()}”
+            </Text>
+          ) : null}
+
+          <View style={styles.controlsRow}>
+            {isRunning ? (
+              <SecondaryButton
+                title="Pause"
+                pill
+                size="lg"
+                icon={<Pause size={17} color={colors.textPrimary} />}
+                onPress={handlePause}
+                style={styles.flex2}
+              />
+            ) : (
+              <Button
+                title={
+                  isPaused
+                    ? "Resume Focus"
+                    : isBreak
+                      ? "Start Break"
+                      : "Start Focus"
+                }
+                pill
+                size="lg"
+                variant={isBreak ? "emerald" : "primary"}
+                icon={<Play size={17} color="#FFFFFF" fill="#FFFFFF" />}
+                onPress={handleStart}
+                style={styles.flex2}
+              />
+            )}
+            <SecondaryButton
+              title="Reset"
+              pill
+              size="lg"
+              icon={<RotateCcw size={16} color={colors.textSecondary} />}
+              onPress={() => guardedSwitch(() => finishAndReset(false))}
+              style={styles.flex1}
+            />
+          </View>
+        </GlassSurface>
+      </Animated.View>
+
+      {/* Session Setup Panel */}
+      <Animated.View entering={enterSection(3, isReducedMotion)}>
+        <GlassSurface
+          material="obsidian"
+          borderRadius={radius.xl}
+          blurIntensity={0}
+          contentStyle={styles.configCard}
+        >
+          <Text style={styles.configHeading}>Session Setup</Text>
+
+          <View style={styles.customRow}>
+            <GlassInput
+              label="Custom Minutes (1–180)"
+              value={customMinutes}
+              onChangeText={setCustomMinutes}
+              keyboardType="number-pad"
+              containerStyle={styles.flex1}
+            />
+            <SecondaryButton
+              title="Set"
+              pill
+              onPress={applyCustomMinutes}
+              style={styles.setBtn}
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Linked Subject</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScroll}
+            >
+              <Chip
+                label="General Study"
+                selected={selectedSubjectId === null}
+                onPress={() => setSelectedSubjectId(null)}
+              />
+              {subjects.map((sub) => (
+                <Chip
+                  key={sub.id}
+                  label={sub.name}
+                  dotColor={SUBJECT_PALETTES[sub.color].hex}
+                  selected={selectedSubjectId === sub.id}
+                  onPress={() => setSelectedSubjectId(sub.id)}
+                />
+              ))}
+            </ScrollView>
+          </View>
+
+          <GlassInput
+            label="Session Goal (Optional)"
+            placeholder="Finish 15 integration questions..."
+            value={goalNote}
+            onChangeText={setGoalNote}
+          />
+
+          <GlassDivider fadeEdges />
+
+          <View style={styles.switchRow}>
+            <View style={styles.flex1}>
+              <View style={styles.iconLine}>
+                <ShieldCheck size={15} color={colors.violetBright} />
+                <Text style={styles.switchTitle}>Strict Lockdown</Text>
+              </View>
+              <Text style={styles.switchSub}>
+                Fullscreen shield, back-button block & strike counter.
+              </Text>
+            </View>
+            <Toggle
+              value={strictMode}
+              onValueChange={setStrictMode}
+              accessibilityLabel="Strict lockdown"
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={styles.flex1}>
+              <View style={styles.iconLine}>
+                <Volume2 size={15} color={colors.cyan} />
+                <Text style={styles.switchTitle}>Completion Alarm</Text>
+              </View>
+              <Text style={styles.switchSub}>
+                Plays chime + vibration when timer hits 00:00.
+              </Text>
+            </View>
+            <Toggle
+              value={alarmEnabled}
+              onValueChange={setAlarmEnabled}
+              accentColor={colors.cyanDark}
+              accessibilityLabel="Completion alarm sound"
+            />
+          </View>
+        </GlassSurface>
+      </Animated.View>
+
+      {/* Open Hairline Recent Sessions */}
       <View style={styles.recentSection}>
         <SectionHeader
+          overline="HISTORY"
           title={`Recent Sessions (${analytics.totalSessionsCount})`}
         />
         {sessions.length === 0 ? (
-          <GlassCard variant="sub">
-            <Text style={styles.emptyText}>
-              Complete a focus session or tap Log to record offline study time.
-            </Text>
-          </GlassCard>
+          <Text style={styles.emptyText}>
+            Complete a focus session or tap Log to record offline study time.
+          </Text>
         ) : (
           <View style={styles.recentList}>
-            {sessions.slice(0, 12).map((sess) => {
+            {sessions.slice(0, 12).map((sess, idx) => {
               const sub = sess.subjectId ? subjectById.get(sess.subjectId) : null;
               const pal = SUBJECT_PALETTES[sub?.color ?? "violet"];
               const dKey = getDateKeyInTimeZone(new Date(sess.startedAt), timeZone);
               return (
-                <GlassCard key={sess.id} variant="sub" style={styles.sessRow}>
-                  <View style={[styles.sessDot, { backgroundColor: pal.hex }]} />
-                  <View style={styles.flex1}>
-                    <Text style={styles.sessTitle} numberOfLines={1}>
-                      {sub?.name ?? "General Study"}
+                <View key={sess.id}>
+                  <View style={styles.sessRow}>
+                    <View style={[styles.sessDot, { backgroundColor: pal.hex }]} />
+                    <View style={styles.flex1}>
+                      <Text style={styles.sessTitle} numberOfLines={1}>
+                        {sub?.name ?? "General Study"}
+                      </Text>
+                      <Text style={styles.sessMeta}>{formatShortDate(dKey)}</Text>
+                    </View>
+                    <Text style={styles.sessDuration}>
+                      {formatDurationCompact(sess.durationMinutes)}
                     </Text>
-                    <Text style={styles.sessMeta}>
-                      {formatShortDate(dKey)}
-                    </Text>
+                    <Pressable
+                      onPress={() => setDeleteTargetId(sess.id)}
+                      hitSlop={10}
+                      accessibilityLabel={`Delete ${sess.durationMinutes} minute session`}
+                    >
+                      <Trash2 size={15} color={colors.textSubtle} />
+                    </Pressable>
                   </View>
-                  <Badge
-                    label={formatDurationCompact(sess.durationMinutes)}
-                    variant="cyan"
-                  />
-                  <Pressable
-                    onPress={() => setDeleteTargetId(sess.id)}
-                    hitSlop={10}
-                    accessibilityLabel={`Delete ${sess.durationMinutes} minute ${sub?.name ?? "General Study"} session`}
-                  >
-                    <Trash2 size={15} color={colors.roseBright} />
-                  </Pressable>
-                </GlassCard>
+                  {idx < Math.min(sessions.length, 12) - 1 ? (
+                    <GlassDivider inset={18} />
+                  ) : null}
+                </View>
               );
             })}
           </View>
         )}
       </View>
 
-      {/* Fullscreen Strict Lockdown Overlay */}
-      <Modal
+      <StrictLockdownModal
         visible={lockdownOpen}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => {
-          showToast("Hold 'Quit Session' for 3s to exit lockdown.", "info");
-        }}
-      >
-        <View style={styles.lockOverlay}>
-          <Badge
-            label="STRICT LOCKDOWN ACTIVE"
-            variant="violet"
-            icon={<ShieldAlert size={13} color={colors.violetBright} />}
-          />
-          <Text style={styles.lockSubject}>{activeSubjectName}</Text>
-          {goalNote.trim() ? (
-            <Text style={styles.lockGoal}>{goalNote.trim()}</Text>
-          ) : null}
+        activeSubjectName={activeSubjectName}
+        goalNote={goalNote}
+        progress={progress}
+        remainingSeconds={remainingSeconds}
+        strikes={strikes}
+        holdProgress={holdProgress}
+        onRequestClose={() =>
+          showToast("Hold 'Quit Session' for 3s to exit lockdown.", "info")
+        }
+        onBeginHoldExit={beginHoldExit}
+        onCancelHoldExit={cancelHoldExit}
+      />
 
-          <View style={styles.lockRingWrap}>
-            <ProgressRing
-              progress={progress}
-              size={250}
-              strokeWidth={14}
-              startColor={colors.violetBright}
-              endColor={colors.cyan}
-              centerTitle={formatClockMMSS(remainingSeconds)}
-              centerSubtitle="Stay locked in"
-            />
-          </View>
-
-          <View style={styles.strikePill}>
-            <AlertTriangle
-              size={14}
-              color={strikes > 0 ? colors.roseBright : colors.emeraldBright}
-            />
-            <Text
-              style={[
-                styles.strikeText,
-                { color: strikes > 0 ? colors.roseBright : colors.emeraldBright },
-              ]}
-            >
-              {strikes === 0
-                ? "Zero distractions"
-                : `${strikes} distraction strike${strikes === 1 ? "" : "s"}`}
-            </Text>
-          </View>
-
-          {/* 3-Second Hold to Quit */}
-          <Pressable
-            onPressIn={beginHoldExit}
-            onPressOut={cancelHoldExit}
-            accessibilityRole="button"
-            accessibilityLabel="Hold for 3 seconds to quit focus session"
-            style={styles.holdBtn}
-          >
-            <View
-              style={[
-                styles.holdFill,
-                { width: `${Math.round(holdProgress * 100)}%` },
-              ]}
-            />
-            <Text style={styles.holdText}>
-              {holdProgress > 0
-                ? `Keep holding... ${Math.ceil(((1 - holdProgress) * HOLD_EXIT_MS) / 1000)}s`
-                : "Hold 3s to Quit Session"}
-            </Text>
-          </Pressable>
-          <Text style={styles.lockHint}>
-            Switching apps records a strike. Partial minutes (≥1m) save automatically.
-          </Text>
-        </View>
-      </Modal>
-
-      {/* Alarm Ringing Overlay */}
-      <Modal
+      <FocusAlarmModal
         visible={alarmRinging}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={stopAlarm}
-      >
-        <View style={styles.alarmRoot}>
-          <GlassCard variant="highlight" style={styles.alarmCard}>
-            <View style={styles.alarmOrb}>
-              <BellRing size={32} color={colors.cyan} />
-            </View>
-            <Text style={styles.alarmTitle}>
-              {isBreak ? "Break Complete!" : "Focus Session Complete!"}
-            </Text>
-            <Text style={styles.alarmSub}>
-              {isBreak
-                ? "Time to dive back into your next study block."
-                : `${Math.round(plannedSeconds / 60)} min of ${activeSubjectName} logged to your streak.`}
-            </Text>
-            <Button
-              title="Stop Alarm"
-              size="lg"
-              variant="emerald"
-              icon={<CheckCircle2 size={18} color="#fff" />}
-              onPress={stopAlarm}
-              fullWidth
-            />
-          </GlassCard>
-        </View>
-      </Modal>
+        isBreak={isBreak}
+        plannedSeconds={plannedSeconds}
+        activeSubjectName={activeSubjectName}
+        onStop={stopAlarm}
+      />
 
-      {/* Manual Study Log Sheet */}
-      <BottomSheet
+      <FocusManualLogSheet
         visible={manualOpen}
         onClose={() => setManualOpen(false)}
-        title="Log Offline Study"
-        subtitle="Counts toward streaks, weekly goals, and heatmaps"
-        footer={
-          <Button
-            title="Save Study Log"
-            onPress={handleManualLog}
-            loading={loggingManual}
-            size="lg"
-            fullWidth
-          />
-        }
-      >
-        <Input
-          label="Duration (Minutes, 1–600)"
-          value={manualMinutes}
-          onChangeText={setManualMinutes}
-          keyboardType="number-pad"
-          leftIcon={<Clock size={16} color={colors.cyan} />}
-        />
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Subject</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-          >
-            <Chip
-              label="General Study"
-              selected={manualSubjectId === null}
-              onPress={() => setManualSubjectId(null)}
-            />
-            {subjects.map((sub) => (
-              <Chip
-                key={sub.id}
-                label={sub.name}
-                dotColor={SUBJECT_PALETTES[sub.color].hex}
-                selected={manualSubjectId === sub.id}
-                onPress={() => setManualSubjectId(sub.id)}
-              />
-            ))}
-          </ScrollView>
-        </View>
-      </BottomSheet>
+        manualMinutes={manualMinutes}
+        onChangeMinutes={setManualMinutes}
+        manualSubjectId={manualSubjectId}
+        onSelectSubject={setManualSubjectId}
+        subjects={subjects}
+        saving={loggingManual}
+        onSave={handleManualLog}
+      />
 
-      {/* Switch Warning Dialog (Accurate Break Copy!) */}
       <ConfirmDialog
         visible={Boolean(switchWarning)}
         title={
@@ -1020,7 +920,7 @@ export default function FocusScreen() {
         description={
           switchWarning?.wasBreak
             ? `You are ${switchWarning.elapsedMins} min into your break. Switch anyway?`
-            : `You already focused for ${switchWarning?.elapsedMins ?? 0} min in this session. Save partial progress or discard?`
+            : `You already focused for ${switchWarning?.elapsedMins ?? 0} min. Save partial progress before switching?`
         }
         confirmLabel={switchWarning?.wasBreak ? "Switch" : "Save & Switch"}
         destructive={false}
@@ -1047,110 +947,146 @@ export default function FocusScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.md, paddingTop: spacing.md },
+  content: { gap: spacing.lg, paddingTop: spacing.xs },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex1: { flex: 1 },
   flex2: { flex: 2 },
-  title: { fontSize: 26, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.5 },
-  subtitle: { fontSize: 12, color: colors.textMuted },
-  timerCard: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xl },
-  modeBadgeRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
-  goalPreview: { fontSize: 13, color: colors.textSecondary, fontStyle: "italic", textAlign: "center", paddingHorizontal: 16 },
-  primaryControls: { flexDirection: "row", gap: 10, width: "100%", marginTop: 4 },
-  chipsScroll: { gap: 8, paddingVertical: 2 },
-  configCard: { gap: spacing.md },
-  configHeading: { fontSize: 15, fontWeight: "700", color: colors.textPrimary },
-  customRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  overline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
+    color: colors.cyan,
+    letterSpacing: 1.3,
+  },
+  title: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 28,
+    lineHeight: 33,
+    color: colors.textPrimary,
+    letterSpacing: -0.7,
+  },
+  subtitle: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    fontVariant: ["tabular-nums"],
+  },
+  timerCard: {
+    alignItems: "center",
+    gap: spacing.lg,
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.xl,
+  },
+  badgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+  },
+  clock: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 44,
+    lineHeight: 50,
+    color: colors.textPrimary,
+    letterSpacing: -1.4,
+    fontVariant: ["tabular-nums"],
+  },
+  clockSub: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  goalPreview: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13.5,
+    color: colors.textSecondary,
+    textAlign: "center",
+    paddingHorizontal: 14,
+  },
+  controlsRow: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+  configCard: {
+    padding: spacing.xl,
+    gap: spacing.md + 2,
+  },
+  configHeading: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15.5,
+    color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  customRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 10,
+  },
+  setBtn: {
+    height: 50,
+  },
   fieldGroup: { gap: 8 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    color: colors.textSecondary,
+  },
+  chipsScroll: { gap: 8, paddingVertical: 2 },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
   },
   iconLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  switchTitle: { fontSize: 13, fontWeight: "700", color: colors.textPrimary },
-  switchSub: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
-  recentSection: { gap: 8 },
-  recentList: { gap: 8 },
-  sessRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 },
-  sessDot: { width: 9, height: 9, borderRadius: 5 },
-  sessTitle: { fontSize: 14, fontWeight: "600", color: colors.textPrimary },
-  sessMeta: { fontSize: 11, color: colors.textMuted },
-  emptyText: { fontSize: 12, color: colors.textMuted, textAlign: "center" },
-  lockOverlay: {
-    flex: 1,
-    backgroundColor: "#030611",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: spacing.xl,
-    gap: 18,
+  switchTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    color: colors.textPrimary,
   },
-  lockSubject: { fontSize: 24, fontWeight: "800", color: colors.textPrimary, textAlign: "center" },
-  lockGoal: { fontSize: 14, color: colors.textSecondary, textAlign: "center", maxWidth: 280 },
-  lockRingWrap: { marginVertical: 12 },
-  strikePill: {
+  switchSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  recentSection: { gap: 10 },
+  recentList: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
+  },
+  sessRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderWidth: 1,
-    borderColor: colors.border,
+    gap: 12,
+    paddingVertical: 13,
   },
-  strikeText: { fontSize: 12, fontWeight: "700" },
-  holdBtn: {
-    width: "100%",
-    maxWidth: 280,
-    height: 54,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: "rgba(244, 63, 94, 0.45)",
-    backgroundColor: "rgba(244, 63, 94, 0.12)",
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 8,
+  sessDot: { width: 7, height: 7, borderRadius: 4 },
+  sessTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    color: colors.textPrimary,
   },
-  holdFill: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: "rgba(244, 63, 94, 0.55)",
+  sessMeta: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    color: colors.textSubtle,
+    fontVariant: ["tabular-nums"],
   },
-  holdText: { fontSize: 14, fontWeight: "700", color: "#FFFFFF" },
-  lockHint: { fontSize: 11, color: colors.textSubtle, textAlign: "center", maxWidth: 260 },
-  alarmRoot: {
-    flex: 1,
-    backgroundColor: "rgba(2, 6, 20, 0.88)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
+  sessDuration: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13,
+    color: colors.cyan,
+    fontVariant: ["tabular-nums"],
   },
-  alarmCard: {
-    width: "100%",
-    maxWidth: 340,
-    alignItems: "center",
-    gap: 14,
-    padding: spacing.xxl,
-    ...shadows.glowCyan,
+  emptyText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13,
+    color: colors.textMuted,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.divider,
   },
-  alarmOrb: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: colors.cyanSoft,
-    borderWidth: 1,
-    borderColor: colors.borderCyan,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  alarmTitle: { fontSize: 22, fontWeight: "800", color: colors.textPrimary, textAlign: "center" },
-  alarmSub: { fontSize: 13, color: colors.textMuted, textAlign: "center", lineHeight: 19 },
 });

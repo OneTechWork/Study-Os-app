@@ -9,9 +9,9 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
-import { colors, gradients, spacing } from "@/theme/tokens";
+import { colors, spacing } from "@/theme/tokens";
+import { AuroraBackdrop, type AuroraIntensity } from "./AuroraBackdrop";
 
 interface ScreenProps {
   children: React.ReactNode;
@@ -24,6 +24,11 @@ interface ScreenProps {
   keyboardAware?: boolean;
   padded?: boolean;
   bottomInsetSpace?: number;
+  auroraIntensity?: AuroraIntensity;
+  auroraBreathing?: boolean;
+  provideBlurTarget?: boolean;
+  /** Render a pinned sticky header above scroll content. */
+  header?: React.ReactNode;
 }
 
 export function Screen({
@@ -37,6 +42,10 @@ export function Screen({
   keyboardAware = false,
   padded = true,
   bottomInsetSpace = 0,
+  auroraIntensity = "default",
+  auroraBreathing = false,
+  provideBlurTarget = false,
+  header,
 }: ScreenProps) {
   const inner = scroll ? (
     <ScrollView
@@ -53,7 +62,7 @@ export function Screen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={colors.violetBright}
+            tintColor={colors.cyan}
             colors={[colors.violet, colors.cyan]}
             progressBackgroundColor={colors.surfaceElevated}
           />
@@ -76,17 +85,13 @@ export function Screen({
   );
 
   return (
-    <View style={[styles.root, style]}>
-      <LinearGradient
-        colors={gradients.auroraBg}
-        locations={[0, 0.5, 1]}
-        style={StyleSheet.absoluteFill}
-      />
-      {/* Subtle Ambient Aurora Orbs */}
-      <View pointerEvents="none" style={styles.orbViolet} />
-      <View pointerEvents="none" style={styles.orbCyan} />
-
-      <SafeAreaView style={styles.flex} edges={edges}>
+    <AuroraBackdrop
+      intensity={auroraIntensity}
+      breathing={auroraBreathing}
+      provideBlurTarget={provideBlurTarget}
+    >
+      <SafeAreaView style={[styles.flex, style]} edges={edges}>
+        {header ? <View style={padded ? styles.padded : undefined}>{header}</View> : null}
         {keyboardAware ? (
           <KeyboardAvoidingView
             style={styles.flex}
@@ -98,15 +103,11 @@ export function Screen({
           inner
         )}
       </SafeAreaView>
-    </View>
+    </AuroraBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
   flex: {
     flex: 1,
   },
@@ -116,23 +117,5 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingBottom: spacing.xxxl,
-  },
-  orbViolet: {
-    position: "absolute",
-    top: -110,
-    left: -90,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: "rgba(139, 92, 246, 0.14)",
-  },
-  orbCyan: {
-    position: "absolute",
-    top: 120,
-    right: -130,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: "rgba(34, 211, 238, 0.08)",
   },
 });
