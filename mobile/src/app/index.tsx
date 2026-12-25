@@ -4,9 +4,10 @@ import { Redirect } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
   cancelAnimation,
+  Easing,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
+  withDelay,
   withSequence,
   withTiming,
 } from "react-native-reanimated";
@@ -22,53 +23,102 @@ export default function BootScreen() {
     useAuth();
   const { isReducedMotion } = useMotion();
 
-  const reveal = useSharedValue(isReducedMotion ? 1 : 0);
-  const glow = useSharedValue(0.65);
-  const barX = useSharedValue(-60);
+  const streakX = useSharedValue(-360);
+  const streakOpacity = useSharedValue(0);
+  const emblemScale = useSharedValue(0.76);
+  const emblemOpacity = useSharedValue(0);
+  const impactFlash = useSharedValue(0);
+  const textProgress = useSharedValue(0);
 
   useEffect(() => {
     if (isReducedMotion) {
-      reveal.value = 1;
-      glow.value = 0.8;
+      cancelAnimation(streakX);
+      cancelAnimation(streakOpacity);
+      cancelAnimation(emblemScale);
+      cancelAnimation(emblemOpacity);
+      cancelAnimation(impactFlash);
+      cancelAnimation(textProgress);
+
+      streakOpacity.value = 0;
+      emblemScale.value = 1;
+      emblemOpacity.value = 1;
+      impactFlash.value = 0;
+      textProgress.value = 1;
       return;
     }
 
-    reveal.value = withTiming(1, {
-      duration: 580,
-      easing: motionEasing.calm,
-    });
-    glow.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1500, easing: motionEasing.smooth }),
-        withTiming(0.55, { duration: 1500, easing: motionEasing.smooth }),
-      ),
-      -1,
-      false,
+    // 1. Signature horizontal aurora light-streak sweep
+    streakOpacity.value = withSequence(
+      withTiming(0.95, { duration: 120, easing: Easing.out(Easing.quad) }),
+      withDelay(180, withTiming(0, { duration: 220, easing: Easing.in(Easing.quad) })),
     );
-    barX.value = withRepeat(
-      withTiming(140, { duration: 1150, easing: motionEasing.smooth }),
-      -1,
-      false,
+    streakX.value = withTiming(380, {
+      duration: 520,
+      easing: Easing.out(Easing.cubic),
+    });
+
+    // 2. Zoom-through emblem lock-in + subtle impact flash
+    emblemOpacity.value = withDelay(
+      140,
+      withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) }),
+    );
+    emblemScale.value = withDelay(
+      140,
+      withSequence(
+        withTiming(1.09, { duration: 280, easing: Easing.out(Easing.exp) }),
+        withTiming(1, { duration: 180, easing: motionEasing.calm }),
+      ),
+    );
+    impactFlash.value = withDelay(
+      340,
+      withSequence(
+        withTiming(0.72, { duration: 140, easing: Easing.out(Easing.quad) }),
+        withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) }),
+      ),
+    );
+
+    // 3. Brand wordmark & overline reveal
+    textProgress.value = withDelay(
+      420,
+      withTiming(1, { duration: 340, easing: motionEasing.calm }),
     );
 
     return () => {
-      cancelAnimation(glow);
-      cancelAnimation(barX);
+      cancelAnimation(streakX);
+      cancelAnimation(streakOpacity);
+      cancelAnimation(emblemScale);
+      cancelAnimation(emblemOpacity);
+      cancelAnimation(impactFlash);
+      cancelAnimation(textProgress);
     };
-  }, [isReducedMotion, reveal, glow, barX]);
+  }, [
+    isReducedMotion,
+    streakX,
+    streakOpacity,
+    emblemScale,
+    emblemOpacity,
+    impactFlash,
+    textProgress,
+  ]);
+
+  const streakStyle = useAnimatedStyle(() => ({
+    opacity: streakOpacity.value,
+    transform: [{ translateX: streakX.value }, { skewX: "-16deg" }],
+  }));
 
   const emblemStyle = useAnimatedStyle(() => ({
-    opacity: reveal.value,
-    transform: [{ translateY: (1 - reveal.value) * 14 }, { scale: 0.94 + reveal.value * 0.06 }],
+    opacity: emblemOpacity.value,
+    transform: [{ scale: emblemScale.value }],
   }));
 
-  const haloStyle = useAnimatedStyle(() => ({
-    opacity: glow.value * 0.55,
-    transform: [{ scale: 0.92 + glow.value * 0.14 }],
+  const flashStyle = useAnimatedStyle(() => ({
+    opacity: impactFlash.value,
+    transform: [{ scale: 0.75 + impactFlash.value * 0.85 }],
   }));
 
-  const barStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: barX.value }],
+  const textStyle = useAnimatedStyle(() => ({
+    opacity: textProgress.value,
+    transform: [{ translateY: (1 - textProgress.value) * 10 }],
   }));
 
   if (!initializing) {
@@ -87,17 +137,50 @@ export default function BootScreen() {
   return (
     <AuroraBackdrop intensity="auth">
       <View style={styles.center}>
-        <Animated.View style={[styles.halo, haloStyle]}>
+        {/* Impact aura pulse behind the emblem */}
+        <Animated.View pointerEvents="none" style={[styles.impactHalo, flashStyle]}>
           <LinearGradient
-            colors={["rgba(139, 92, 246, 0.34)", "rgba(103, 232, 249, 0.18)", "transparent"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+            colors={[
+              "rgba(139, 92, 246, 0.52)",
+              "rgba(103, 232, 249, 0.28)",
+              "transparent",
+            ]}
+            start={{ x: 0.2, y: 0.2 }}
+            end={{ x: 0.85, y: 0.85 }}
             style={StyleSheet.absoluteFill}
           />
         </Animated.View>
 
+        {/* Netflix-inspired light streak sweep */}
+        <Animated.View pointerEvents="none" style={[styles.streakWrap, streakStyle]}>
+          <LinearGradient
+            colors={[
+              "transparent",
+              "rgba(139, 92, 246, 0.55)",
+              "rgba(255, 255, 255, 0.92)",
+              "rgba(103, 232, 249, 0.65)",
+              "transparent",
+            ]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+
+        {/* Center Glass Emblem */}
         <Animated.View style={[styles.brandWrap, emblemStyle]}>
           <View style={styles.logoFrame}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={[
+                "rgba(139, 92, 246, 0.18)",
+                "rgba(15, 22, 42, 0.82)",
+                "rgba(103, 232, 249, 0.12)",
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
             <LinearGradient
               pointerEvents="none"
               colors={gradients.specularRimStrong}
@@ -112,13 +195,15 @@ export default function BootScreen() {
             />
           </View>
 
-          <Text style={styles.brand}>StudyOS</Text>
-          <Text style={styles.overline}>ACADEMIC OPERATING SYSTEM</Text>
+          <Animated.View style={[styles.textBlock, textStyle]}>
+            <Text style={styles.brand}>StudyOS</Text>
+            <Text style={styles.overline}>ACADEMIC OPERATING SYSTEM</Text>
+          </Animated.View>
 
           <View style={styles.loaderTrack}>
-            <Animated.View style={[styles.loaderBar, barStyle]}>
+            <Animated.View style={[styles.loaderFill, textStyle]}>
               <LinearGradient
-                colors={["transparent", colors.violet, colors.cyan, "transparent"]}
+                colors={[colors.violet, colors.cyan]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}
@@ -136,66 +221,74 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
-  halo: {
+  impactHalo: {
+    position: "absolute",
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+  },
+  streakWrap: {
     position: "absolute",
     width: 240,
-    height: 240,
-    borderRadius: 120,
-    overflow: "hidden",
+    height: 112,
+    borderRadius: radius.pill,
   },
   brandWrap: {
     alignItems: "center",
     gap: 10,
   },
   logoFrame: {
-    width: 92,
-    height: 92,
-    borderRadius: 28,
-    backgroundColor: "rgba(15, 22, 42, 0.72)",
+    width: 104,
+    height: 104,
+    borderRadius: 30,
+    backgroundColor: "rgba(15, 22, 42, 0.80)",
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: "rgba(255, 255, 255, 0.18)",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    marginBottom: 8,
+    marginBottom: 6,
   },
   topRim: {
     position: "absolute",
     top: 0,
-    left: 18,
-    right: 18,
-    height: 1,
+    left: 16,
+    right: 16,
+    height: 1.2,
   },
   logo: {
-    width: 68,
-    height: 68,
+    width: 76,
+    height: 76,
+  },
+  textBlock: {
+    alignItems: "center",
+    gap: 6,
   },
   brand: {
     fontFamily: FONT_FAMILY.extraBold,
-    fontSize: 32,
-    lineHeight: 36,
+    fontSize: 34,
+    lineHeight: 38,
     color: colors.textPrimary,
-    letterSpacing: -0.9,
+    letterSpacing: -1,
   },
   overline: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 10,
     color: colors.textSubtle,
-    letterSpacing: 1.8,
+    letterSpacing: 2,
   },
   loaderTrack: {
-    marginTop: 26,
-    width: 112,
-    height: 2.5,
+    marginTop: 22,
+    width: 96,
+    height: 2,
     borderRadius: radius.pill,
     backgroundColor: "rgba(255, 255, 255, 0.08)",
     overflow: "hidden",
   },
-  loaderBar: {
-    width: 72,
+  loaderFill: {
+    width: "100%",
     height: "100%",
-    borderRadius: radius.pill,
-    overflow: "hidden",
   },
 });
